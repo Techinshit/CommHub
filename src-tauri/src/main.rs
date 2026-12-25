@@ -4,7 +4,7 @@ mod adapters;
 mod media_proxy;
 mod sessions;
 
-use adapters::{fetch_board_posts, fetch_detail, proxy_image};
+use adapters::{fetch_board_posts, fetch_detail, post_timestamp_ms, proxy_image};
 use media_proxy::MediaProxy;
 use serde::{Deserialize, Serialize};
 use sessions::SessionManager;
@@ -990,8 +990,23 @@ async fn fetch_unified_posts(
         all_posts.retain(|p| p.title.to_lowercase().contains(&q));
     }
 
-    all_posts.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    sort_posts_by_time_desc(&mut all_posts);
     Ok(all_posts)
+}
+
+/// 갤/채널 구분 없이 실제 작성 시각 기준으로 최신순 정렬한다.
+/// (사이트별 표기 형식이 달라 문자열 비교만으로는 한쪽 소스가 뭉쳐서 정렬된다.)
+fn sort_posts_by_time_desc(posts: &mut [PostSummary]) {
+    posts.sort_by(|a, b| {
+        let ta = post_timestamp_ms(&a.created_at);
+        let tb = post_timestamp_ms(&b.created_at);
+        match (ta, tb) {
+            (Some(ta), Some(tb)) => tb.cmp(&ta),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => b.created_at.cmp(&a.created_at),
+        }
+    });
 }
 
 #[tauri::command]
@@ -1070,4 +1085,42 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running CommHub");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn post(source: SourceSite, created_at: &str, title: &str) -> PostSummary {
+        PostSummary {
+            id: "1".to_string(),
+            source,
+            board_id: "board".to_string(),
+            board_name: "board".to_string(),
+            title: title.to_string(),
+            author: "author".to_string(),
+            created_at: created_at.to_string(),
+            comment_count: 0,
+            recommend_count: 0,
+            original_url: "https://example.com".to_string(),
+            is_notice: Some(false),
+        }
+    }
+
+    #[test]
+    fn sorts_mixed_sources_by_actual_time() {
+        let mut posts = vec![
+            post(SourceSite::Dcinside, "2026-12-25 18:51:08", "dc newest"),
+            post(SourceSite::Arcalive, "2026-12-25T09:00:00.000Z", "arca 18:00 KST"),
+            post(SourceSite::Arcalive, "2026-12-25T10:00:00.000Z", "arca 19:00 KST"),
+            post(SourceSite::Dcinside, "2026-12-25 18:10:00", "dc 18:10"),
+        ];
+
+        sort_posts_by_time_desc(&mut posts);
+        let titles: Vec<&str> = posts.iter().map(|p| p.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            vec!["arca 19:00 KST", "dc newest", "dc 18:10", "arca 18:00 KST"]
+        );
+    }
 }

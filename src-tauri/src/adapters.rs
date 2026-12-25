@@ -4,6 +4,7 @@ use crate::{
     SourceSite,
 };
 use base64::Engine;
+use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE, COOKIE, REFERER, USER_AGENT};
 use scraper::{Html, Selector};
 use std::time::Duration;
@@ -11,6 +12,63 @@ use std::time::Duration;
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 /// m.dcinside.com은 데스크톱 UA를 Cloudflare 챌린지로 막기 때문에 모바일 UA를 따로 쓴다.
 pub(crate) const MOBILE_UA: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+
+fn kst_offset() -> FixedOffset {
+    FixedOffset::east_opt(9 * 3600).expect("valid KST offset")
+}
+
+/// DCInside/ArcaLive가 서로 다른 형식으로 주는 작성 시각을 UTC epoch(ms)로 변환한다.
+/// - ArcaLive: RFC3339 (예: `2026-12-25T09:51:08.000Z`)
+/// - DCInside: 시간대 없는 시각 (예: `2026-12-25 18:51:08`, `2026.01.02 03:04:05`) → KST로 간주
+pub fn post_timestamp_ms(value: &str) -> Option<i64> {
+    let s = value.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
+        return Some(dt.timestamp_millis());
+    }
+    let kst = kst_offset();
+    for fmt in [
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%dT%H:%M:%S%.f",
+        "%Y.%m.%d %H:%M:%S",
+        "%Y.%m.%d %H:%M",
+        "%Y/%m/%d %H:%M:%S",
+        "%Y/%m/%d %H:%M",
+    ] {
+        if let Ok(naive) = NaiveDateTime::parse_from_str(s, fmt) {
+            if let Some(dt) = kst.from_local_datetime(&naive).single() {
+                return Some(dt.timestamp_millis());
+            }
+        }
+    }
+    for fmt in ["%Y-%m-%d", "%Y.%m.%d", "%Y/%m/%d"] {
+        if let Ok(date) = NaiveDate::parse_from_str(s, fmt) {
+            if let Some(naive) = date.and_hms_opt(0, 0, 0) {
+                if let Some(dt) = kst.from_local_datetime(&naive).single() {
+                    return Some(dt.timestamp_millis());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// 서로 다른 사이트의 작성 시각 표기를 KST `YYYY-MM-DD HH:MM:SS`로 통일한다.
+/// 해석할 수 없으면 원본 문자열을 그대로 반환한다.
+pub fn format_post_time(value: &str) -> String {
+    let Some(ms) = post_timestamp_ms(value) else {
+        return value.trim().to_string();
+    };
+    let Some(dt) = Utc.timestamp_millis_opt(ms).single() else {
+        return value.trim().to_string();
+    };
+    dt.with_timezone(&kst_offset())
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string()
+}
 
 fn build_client(referer: &str, cookie: Option<&str>) -> Result<reqwest::Client, String> {
     build_client_with_ua(referer, cookie, UA)
@@ -240,7 +298,7 @@ async fn fetch_dc_posts(
             board_name: board.board_name.clone(),
             title,
             author,
-            created_at,
+            created_at: format_post_time(&created_at),
             comment_count: 0,
             recommend_count,
             original_url: dc_post_url(&board.board_id, &id, is_minor),
@@ -563,7 +621,7 @@ async fn fetch_arca_posts(
             board_name: board.board_name.clone(),
             title: article.title,
             author: article.nickname,
-            created_at: article.created_at,
+            created_at: format_post_time(&article.created_at),
             comment_count: article.comment_count,
             recommend_count: article.recommend_count,
             original_url: format!("https://arca.live/b/{}/{}", board.board_id, article.id),
@@ -918,7 +976,7 @@ async fn fetch_dc_detail(
         board_name: board_id.to_string(),
         title: parsed.title.unwrap_or_else(|| format!("글 #{}", post_id)),
         author: parsed.author.unwrap_or_else(|| "익명".to_string()),
-        created_at: parsed.created_at.unwrap_or_default(),
+        created_at: format_post_time(&parsed.created_at.unwrap_or_default()),
         comment_count: parsed.comment_count.unwrap_or(parsed.comments.len() as u32),
         recommend_count: 0,
         original_url: url,
@@ -956,7 +1014,7 @@ pub async fn fetch_detail(
                 board_name: view.board_name.unwrap_or_else(|| board_id.to_string()),
                 title: view.title,
                 author: view.nickname,
-                created_at: view.created_at,
+                created_at: format_post_time(&view.created_at),
                 comment_count: view.comment_count,
                 recommend_count: view.recommend_count,
                 original_url: format!("https://arca.live/b/{}/{}", slug, post_id),
@@ -1800,6 +1858,25 @@ pub async fn proxy_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalizes_dc_and_arca_timestamps_to_same_instant() {
+        // DCInside 18:51:08 KST == ArcaLive 09:51:08 UTC
+        let dc = post_timestamp_ms("2026-12-25 18:51:08").unwrap();
+        let arca = post_timestamp_ms("2026-12-25T09:51:08.000Z").unwrap();
+        assert_eq!(dc, arca);
+        assert_eq!(format_post_time("2026-12-25T09:51:08.000Z"), "2026-12-25 18:51:08");
+        assert_eq!(format_post_time("2026.01.02 03:04:05"), "2026-01-02 03:04:05");
+        assert_eq!(format_post_time(""), "");
+        assert_eq!(format_post_time("방금 전"), "방금 전");
+    }
+
+    #[test]
+    fn arca_timezone_offset_is_respected() {
+        let utc = post_timestamp_ms("2026-12-25T09:51:08Z").unwrap();
+        let kst = post_timestamp_ms("2026-12-25T18:51:08+09:00").unwrap();
+        assert_eq!(utc, kst);
+    }
 
     #[test]
     fn parses_desktop_dc_detail() {
