@@ -21,6 +21,15 @@
 실행 파일(Windows) 또는 `.app` 번들(macOS) 옆의 `app-data/`에 저장됩니다.
 이 설정은 기존 `src-tauri/tauri.conf.json`에는 적용하지 않습니다.
 
+## macOS 서명
+
+Apple Developer ID가 없는 상태에서는 빌드 스크립트가 `.app` 번들을 ad-hoc 서명
+(`codesign --force --deep --sign -`)합니다. ad-hoc 서명은 공증(notarization)이 아니므로
+다운로드한 앱을 처음 실행할 때 Gatekeeper가 한 번 차단하며, 사용자는
+`시스템 설정 > 개인정보 보호 및 보안 > 보안 > 확인 없이 열기`로 허용해야 합니다.
+Apple Developer ID 인증서가 있으면 `bundle.macOS.signingIdentity` 설정과
+`xcrun notarytool`로 서명·공증·staple하도록 확장할 수 있습니다.
+
 ## 요구 사항
 
 - Node.js, Rust, Tauri CLI(프로젝트 devDependencies)

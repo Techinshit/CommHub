@@ -62,12 +62,25 @@ function buildMac() {
   rmSync(stageDir, { recursive: true, force: true });
   mkdirSync(stageDir, { recursive: true });
 
-  run('ditto', [appPath, path.join(stageDir, 'CommHub.app')]);
+  const stagedApp = path.join(stageDir, 'CommHub.app');
+  run('ditto', [appPath, stagedApp]);
+  // Tauri does not sign the .app bundle when no signing identity is configured.
+  // Ad-hoc sign the bundle so Gatekeeper can present the standard Open Anyway flow.
+  run('codesign', ['--force', '--deep', '--sign', '-', stagedApp]);
+  run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', stagedApp]);
   copyCommonFiles(stageDir);
 
   const zipPath = path.join(distDir, `CommHub-Portable-${version}-macos-universal.zip`);
   rmSync(zipPath, { force: true });
-  run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', stageDir, zipPath]);
+  run('ditto', [
+    '-c',
+    '-k',
+    '--norsrc',
+    '--noextattr',
+    '--keepParent',
+    stageDir,
+    zipPath,
+  ]);
   console.log(`[portable] created ${path.relative(root, zipPath)}`);
 }
 
