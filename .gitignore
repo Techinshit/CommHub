@@ -9,3 +9,4 @@ src-tauri/gen/
 .env.*
 sessions.json
 subscriptions.json
+portable/dist/

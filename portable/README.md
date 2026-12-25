@@ -1,0 +1,48 @@
+# CommHub Portable Packaging
+
+포터블 패키지를 만들기 위한 모듈입니다. 앱 소스는 저장소 루트의 단일 소스를 그대로 사용하고,
+`portable/`에는 포터블 전용 설정과 패키징 스크립트만 둡니다.
+
+## 산출물
+
+`portable/dist/` 아래에 생성되며 git에는 커밋하지 않습니다.
+
+- `CommHub-Portable-<version>-windows-x64.zip`
+  - `CommHub-Portable/CommHub.exe`
+- `CommHub-Portable-<version>-macos-universal.zip`
+  - `CommHub-Portable/CommHub.app`
+
+각 패키지에는 `LICENSE`, `README.txt`가 포함됩니다.
+
+## 포터블 동작
+
+`portable/tauri.portable.conf.json`에서 Tauri v2의 `app.appDirectoriesOverride`를
+`./app-data`로 지정해 빌드합니다. 따라서 데이터는 OS 사용자 폴더가 아니라
+실행 파일(Windows) 또는 `.app` 번들(macOS) 옆의 `app-data/`에 저장됩니다.
+이 설정은 기존 `src-tauri/tauri.conf.json`에는 적용하지 않습니다.
+
+## 요구 사항
+
+- Node.js, Rust, Tauri CLI(프로젝트 devDependencies)
+- macOS 빌드: `rustup target add aarch64-apple-darwin x86_64-apple-darwin`
+- Windows 크로스 빌드 (macOS/Linux에서):
+  - `rustup target add x86_64-pc-windows-msvc`
+  - `cargo-xwin` (`cargo install cargo-xwin` 또는 릴리스 바이너리)
+  - LLVM (`brew install llvm`)
+
+## 실행
+
+```bash
+# macOS universal .app 패키지
+node portable/build-portable.mjs mac
+
+# Windows x64 크로스 빌드 패키지 (macOS/Linux)
+node portable/build-portable.mjs win
+
+# 둘 다
+node portable/build-portable.mjs all
+```
+
+Windows에서 네이티브로 빌드할 때는 `win` 명령 대신 일반 `npx tauri build --no-bundle --config
+portable/tauri.portable.conf.json`으로 만든 exe를 사용하거나, `cargo-xwin` 대신 기본 cargo를
+쓰도록 스크립트를 조정하면 됩니다.
