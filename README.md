@@ -12,6 +12,14 @@ npx tauri dev
 3. **본문 직접 렌더링 (`src/components/ReaderPane.tsx`, `src-tauri/src/adapters.rs`)**: Rust에서 HTML 파싱 후 프론트엔드에서 `DOMPurify`로 정제해 렌더하며, `Referer` 차단을 피하기 위해 `proxy_image_data_url`로 이미지를 Data URL 변환.
 4. **제목 하단 원문 링크 (`src/components/ReaderPane.tsx`)**: 글 선택 시 제목 바로 아래 `.original-link-bar`에 원문 이동 링크와 URL 복사 버튼 고정 배치.
 
+## SNS 계정 구독 (Bluesky / Mastodon)
+- 왼쪽의 `갤/채널 · SNS 계정 추가`에서 소스를 선택하고 계정을 입력합니다.
+  - Bluesky: 핸들 (예: `alice.bsky.social`)
+  - Mastodon: `@user@instance` 형식 (예: `@Gargron@mastodon.social`)
+- 공개 글 읽기는 **로그인이 필요 없습니다**. 추가한 계정의 글만 통합 피드와 `SNS 피드` 탭에 모아 표시합니다.
+- SNS 글의 답글은 읽기 전용이며, 답글 작성·원문 이동은 글 상단의 `원문 링크로 이동`에서 진행합니다.
+- 보안을 위해 SNS 본문 HTML은 텍스트로 변환하고, 미디어는 HTTPS만 직접 표시하며, Mastodon 인스턴스는 HTTPS·공인 IP 검증 후 접근합니다.
+
 ## 포터블 빌드
 ```bash
 node portable/build-portable.mjs all

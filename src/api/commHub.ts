@@ -11,6 +11,7 @@ import type {
   PostDetail,
   PostSummary,
   SessionStatus,
+  SourceSite,
 } from '../types';
 
 export const commHubApi = {
@@ -29,7 +30,7 @@ export const commHubApi = {
   fetchUnifiedPosts: (input: FetchPostsInput) =>
     invoke<PostSummary[]>('fetch_unified_posts', { input }),
   fetchPostDetail: (
-    source: 'dcinside' | 'arcalive',
+    source: SourceSite,
     boardId: string,
     postId: string,
     isMinorGallery?: boolean,

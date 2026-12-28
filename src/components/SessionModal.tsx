@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, LogIn, Trash2, X, ShieldCheck } from 'lucide-react';
-import type { SessionStatus, SourceSite } from '../types';
+import type { SessionStatus } from '../types';
 import { commHubApi } from '../api/commHub';
+
+type SessionSource = 'dcinside' | 'arcalive';
 
 interface SessionModalProps {
   open: boolean;
@@ -16,7 +18,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
   sessions,
   onSessionsChange,
 }) => {
-  const [busy, setBusy] = useState<SourceSite | null>(null);
+  const [busy, setBusy] = useState<SessionSource | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -30,7 +32,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
 
   if (!open) return null;
 
-  const handleOpenLogin = async (source: SourceSite) => {
+  const handleOpenLogin = async (source: SessionSource) => {
     setBusy(source);
     setMessage(null);
     try {
@@ -45,7 +47,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
     }
   };
 
-  const handleCapture = async (source: SourceSite) => {
+  const handleCapture = async (source: SessionSource) => {
     setBusy(source);
     setMessage(null);
     try {
@@ -61,7 +63,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
     }
   };
 
-  const handleClear = async (source: SourceSite) => {
+  const handleClear = async (source: SessionSource) => {
     setBusy(source);
     setMessage(null);
     try {
@@ -92,7 +94,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
         </p>
 
         <div className="session-grid">
-          {(['dcinside', 'arcalive'] as SourceSite[]).map((source) => {
+          {(['dcinside', 'arcalive'] as SessionSource[]).map((source) => {
             const st = sessions[source];
             const label = source === 'dcinside' ? 'DCInside' : '아카라이브';
             return (

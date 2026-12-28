@@ -20,6 +20,7 @@ import type {
 import { commHubApi } from './api/commHub';
 import { ReaderPane } from './components/ReaderPane';
 import { SessionModal } from './components/SessionModal';
+import { SOURCE_SHORT_LABELS, isSnsSource } from './lib/sources';
 import './styles.css';
 
 const queryClient = new QueryClient();
@@ -105,8 +106,21 @@ const HubWorkspace: React.FC = () => {
 
   const targetBoards = useMemo(() => {
     if (activeBoardId === 'ALL') return subscriptions;
+    if (activeBoardId === 'SNS') {
+      return subscriptions.filter((b) => isSnsSource(b.source));
+    }
     return subscriptions.filter((b) => b.id === activeBoardId);
   }, [subscriptions, activeBoardId]);
+
+  const availableSources = useMemo(
+    () => Array.from(new Set(targetBoards.map((b) => b.source))),
+    [targetBoards],
+  );
+
+  const snsOnlyTarget =
+    activeBoardId === 'SNS' ||
+    (targetBoards.length > 0 &&
+      targetBoards.every((b) => isSnsSource(b.source)));
 
   const activeArcaBoard = useMemo(() => {
     if (activeBoardId === 'ALL') return null;
@@ -222,14 +236,16 @@ const HubWorkspace: React.FC = () => {
 
   const handleAddSubscription = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanId = newBoardId.trim();
+    const cleanId = newBoardId.trim().replace(/^@+/, '');
     if (!cleanId) return;
 
+    const sns = isSnsSource(newSource);
     const item: BoardSubscription = {
       id: `${newSource}-${cleanId}-${Date.now()}`,
       source: newSource,
       boardId: cleanId,
-      boardName: newBoardName.trim() || cleanId,
+      boardName:
+        newBoardName.trim() || (sns ? `@${cleanId}` : cleanId),
       isMinorGallery: newSource === 'dcinside' ? newIsMinor : false,
       conceptOnly: false,
     };
@@ -243,6 +259,7 @@ const HubWorkspace: React.FC = () => {
 
   const selectBoard = (id: string) => {
     setActiveBoardId(id);
+    setSourceFilter('all');
     setPage(1);
     setCategoryId('');
     setCategoryTabs([]);
@@ -284,6 +301,13 @@ const HubWorkspace: React.FC = () => {
           >
             전체 통합 피드
           </button>
+          <button
+            type="button"
+            className={`nav-item ${activeBoardId === 'SNS' ? 'active' : ''}`}
+            onClick={() => selectBoard('SNS')}
+          >
+            SNS 피드
+          </button>
           {subscriptions.map((sub) => (
             <div key={sub.id} className="nav-row">
               <button
@@ -307,17 +331,25 @@ const HubWorkspace: React.FC = () => {
         </div>
 
         <form className="add-board-form" onSubmit={handleAddSubscription}>
-          <div className="form-title">갤/채널 추가</div>
+          <div className="form-title">갤/채널 · SNS 계정 추가</div>
           <select
             value={newSource}
             onChange={(e) => setNewSource(e.target.value as SourceSite)}
           >
             <option value="dcinside">DCInside</option>
             <option value="arcalive">아카라이브</option>
+            <option value="bluesky">Bluesky</option>
+            <option value="mastodon">Mastodon</option>
           </select>
           <input
             type="text"
-            placeholder="boardId (예: programming)"
+            placeholder={
+              newSource === 'bluesky'
+                ? 'Bluesky 핸들 (예: alice.bsky.social)'
+                : newSource === 'mastodon'
+                  ? 'Mastodon 계정 (예: Gargron@mastodon.social)'
+                  : 'boardId (예: programming)'
+            }
             value={newBoardId}
             onChange={(e) => setNewBoardId(e.target.value)}
           />
@@ -346,35 +378,38 @@ const HubWorkspace: React.FC = () => {
       {/* 중앙: 통합 피드 목록 */}
       <main className="feed-pane">
         <div className="feed-toolbar">
-          <div className="filter-pills mode-pills" role="tablist" aria-label="글 분류">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!conceptOnly}
-              className={`pill-btn ${!conceptOnly ? 'active' : ''}`}
-              onClick={() => {
-                setConceptOnly(false);
-                setPage(1);
-              }}
-            >
-              전체글
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={conceptOnly}
-              className={`pill-btn ${conceptOnly ? 'active' : ''}`}
-              onClick={() => {
-                setConceptOnly(true);
-                setPage(1);
-              }}
-            >
-              개념글
-            </button>
-          </div>
+          {!snsOnlyTarget && (
+            <div className="filter-pills mode-pills" role="tablist" aria-label="글 분류">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!conceptOnly}
+                className={`pill-btn ${!conceptOnly ? 'active' : ''}`}
+                onClick={() => {
+                  setConceptOnly(false);
+                  setPage(1);
+                }}
+              >
+                전체글
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={conceptOnly}
+                className={`pill-btn ${conceptOnly ? 'active' : ''}`}
+                onClick={() => {
+                  setConceptOnly(true);
+                  setPage(1);
+                }}
+              >
+                개념글
+              </button>
+            </div>
+          )}
 
           <div className="filter-pills">
-            {(['all', 'dcinside', 'arcalive'] as const).map((src) => (
+            {(['all', ...availableSources] as Array<'all' | SourceSite>).map(
+              (src) => (
               <button
                 key={src}
                 type="button"
@@ -384,7 +419,7 @@ const HubWorkspace: React.FC = () => {
                   setPage(1);
                 }}
               >
-                {src === 'all' ? '전체' : src === 'dcinside' ? 'DC' : '아카'}
+                {src === 'all' ? '전체' : SOURCE_SHORT_LABELS[src]}
               </button>
             ))}
           </div>
@@ -472,11 +507,13 @@ const HubWorkspace: React.FC = () => {
 
         {!isFetching && !postsError && posts.length === 0 && (
           <div className="feed-empty">
-            {activeCategoryId
-              ? activeDcBoard
-                ? '선택한 말머리에 표시할 글이 없습니다.'
-                : '선택한 카테고리에 표시할 글이 없습니다. 로그인이 필요한 카테고리일 수 있습니다.'
-              : '표시할 글이 없습니다.'}
+            {activeBoardId === 'SNS' && targetBoards.length === 0
+              ? '구독한 SNS 계정이 없습니다. 왼쪽에서 Bluesky/Mastodon 계정을 추가하세요.'
+              : activeCategoryId
+                ? activeDcBoard
+                  ? '선택한 말머리에 표시할 글이 없습니다.'
+                  : '선택한 카테고리에 표시할 글이 없습니다. 로그인이 필요한 카테고리일 수 있습니다.'
+                : '표시할 글이 없습니다.'}
           </div>
         )}
 
@@ -494,7 +531,7 @@ const HubWorkspace: React.FC = () => {
               >
                 <div className="post-row-top">
                   <span className={`badge source-${post.source}`}>
-                    {post.source === 'dcinside' ? 'DC' : 'ARCA'}
+                    {SOURCE_SHORT_LABELS[post.source]}
                   </span>
                   <span className="board-mini">{post.boardName}</span>
                   <span className="time-mini">{post.createdAt}</span>

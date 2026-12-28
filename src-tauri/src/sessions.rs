@@ -66,6 +66,9 @@ impl SessionManager {
                 self.store.arcalive_cookies = map;
                 self.store.arcalive_updated_at = Some(now);
             }
+            SourceSite::Bluesky | SourceSite::Mastodon => {
+                return Err("SNS 소스는 로그인 쿠키를 저장하지 않습니다.".to_string());
+            }
         }
         self.persist()
     }
@@ -80,6 +83,7 @@ impl SessionManager {
                 self.store.arcalive_cookies.clear();
                 self.store.arcalive_updated_at = None;
             }
+            SourceSite::Bluesky | SourceSite::Mastodon => {}
         }
         self.persist()
     }
@@ -101,6 +105,7 @@ impl SessionManager {
         let map = match source {
             SourceSite::Dcinside => &self.store.dcinside_cookies,
             SourceSite::Arcalive => &self.store.arcalive_cookies,
+            SourceSite::Bluesky | SourceSite::Mastodon => return Vec::new(),
         };
         let mut pairs: Vec<(String, String)> =
             map.iter().map(|(k, v)| (k.clone(), v.clone())).collect();

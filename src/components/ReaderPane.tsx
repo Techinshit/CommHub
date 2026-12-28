@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ExternalLink, RefreshCw, AlertTriangle, Link2 } from 'lucide-react';
 import type { Comment, PostDetail, PostSummary } from '../types';
 import { commHubApi } from '../api/commHub';
+import { SOURCE_FULL_LABELS } from '../lib/sources';
 import { CommentSection } from './CommentSection';
 import { ProxiedHtml } from './ProxiedHtml';
 
@@ -64,7 +65,7 @@ export const ReaderPane: React.FC<ReaderPaneProps> = ({
       <header className="reader-header">
         <div className="reader-meta-top">
           <span className={`badge source-${active.source}`}>
-            {active.source === 'dcinside' ? 'DCInside' : '아카라이브'}
+            {SOURCE_FULL_LABELS[active.source]}
           </span>
           <span className="board-label">{active.boardName}</span>
           <span className="meta-item">작성자 {active.author}</span>

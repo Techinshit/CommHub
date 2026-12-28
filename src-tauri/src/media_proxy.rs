@@ -59,6 +59,9 @@ impl MediaProxy {
         let source_part = match source {
             SourceSite::Dcinside => "dc",
             SourceSite::Arcalive => "arca",
+            SourceSite::Bluesky | SourceSite::Mastodon => {
+                return Err("SNS 미디어는 로컬 미디어 프록시를 사용하지 않습니다.".to_string());
+            }
         };
         let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(media_url.as_bytes());
         Ok(format!(

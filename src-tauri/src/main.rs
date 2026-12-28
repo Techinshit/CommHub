@@ -3,6 +3,7 @@
 mod adapters;
 mod media_proxy;
 mod sessions;
+mod sns;
 
 use adapters::{fetch_board_posts, fetch_detail, post_timestamp_ms, proxy_image};
 use media_proxy::MediaProxy;
@@ -16,11 +17,13 @@ use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tokio::sync::{oneshot, Mutex};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SourceSite {
     Dcinside,
     Arcalive,
+    Bluesky,
+    Mastodon,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -207,6 +210,7 @@ fn cookie_domain_matches(source: &SourceSite, domain: Option<&str>) -> bool {
     match source {
         SourceSite::Dcinside => domain.ends_with("dcinside.com"),
         SourceSite::Arcalive => domain == "arca.live" || domain.ends_with(".arca.live"),
+        SourceSite::Bluesky | SourceSite::Mastodon => false,
     }
 }
 
@@ -248,6 +252,7 @@ fn is_logged_in_landing(source: &SourceSite, url: &tauri::Url) -> bool {
             ) && !path.contains("/login")
         }
         SourceSite::Arcalive => host == "arca.live" && !path.starts_with("/u/login"),
+        SourceSite::Bluesky | SourceSite::Mastodon => false,
     }
 }
 
@@ -264,6 +269,9 @@ async fn open_login_window(app: tauri::AppHandle, source: SourceSite) -> Result<
             "아카라이브 로그인",
             "https://arca.live/u/login?goto=/",
         ),
+        SourceSite::Bluesky | SourceSite::Mastodon => {
+            return Err("Bluesky/Mastodon 공개 피드는 로그인이 필요하지 않습니다.".to_string());
+        }
     };
 
     if let Some(existing) = app.get_webview_window(label) {
@@ -312,6 +320,9 @@ async fn capture_and_save_cookies(
     let label = match source {
         SourceSite::Dcinside => "login_dcinside",
         SourceSite::Arcalive => "login_arcalive",
+        SourceSite::Bluesky | SourceSite::Mastodon => {
+            return Err("SNS 소스는 로그인 쿠키를 사용하지 않습니다.".to_string());
+        }
     };
 
     let win = app.get_webview_window(label).ok_or_else(|| {
@@ -955,16 +966,14 @@ async fn fetch_unified_posts(
     let mut all_posts: Vec<PostSummary> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
     for board in &input.boards {
-        if input.source_filter == "dcinside" && !matches!(board.source, SourceSite::Dcinside) {
-            continue;
-        }
-        if input.source_filter == "arcalive" && !matches!(board.source, SourceSite::Arcalive) {
+        if input.source_filter != "all" && input.source_filter != source_key(&board.source) {
             continue;
         }
 
         let cookie = match board.source {
             SourceSite::Dcinside => cookie_headers.0.as_deref(),
             SourceSite::Arcalive => cookie_headers.1.as_deref(),
+            SourceSite::Bluesky | SourceSite::Mastodon => None,
         };
 
         match fetch_board_posts(
@@ -992,6 +1001,15 @@ async fn fetch_unified_posts(
 
     sort_posts_by_time_desc(&mut all_posts);
     Ok(all_posts)
+}
+
+fn source_key(source: &SourceSite) -> &'static str {
+    match source {
+        SourceSite::Dcinside => "dcinside",
+        SourceSite::Arcalive => "arcalive",
+        SourceSite::Bluesky => "bluesky",
+        SourceSite::Mastodon => "mastodon",
+    }
 }
 
 /// 갤/채널 구분 없이 실제 작성 시각 기준으로 최신순 정렬한다.

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import DOMPurify from 'dompurify';
 import { commHubApi } from '../api/commHub';
 import { PURIFY_CONFIG } from '../lib/sanitize';
+import { isSnsSource } from '../lib/sources';
 import type { SourceSite } from '../types';
 
 interface ProxiedHtmlProps {
@@ -15,9 +16,8 @@ function normalizeUrl(raw: string, source: SourceSite): string {
   if (!value) return '';
   if (value.startsWith('//')) return `https:${value}`;
   if (value.startsWith('/')) {
-    return source === 'dcinside'
-      ? `https://m.dcinside.com${value}`
-      : `https://arca.live${value}`;
+    if (source === 'dcinside') return `https://m.dcinside.com${value}`;
+    if (source === 'arcalive') return `https://arca.live${value}`;
   }
   return value;
 }
@@ -115,6 +115,46 @@ export const ProxiedHtml: React.FC<ProxiedHtmlProps> = ({
     const container = containerRef.current;
     if (!container) return;
 
+    // SNS 본문은 https 미디어만 직접 렌더링하고 로컬 미디어 프록시를 사용하지 않는다.
+    if (isSnsSource(source)) {
+      container.querySelectorAll('img').forEach((node) => {
+        const img = node as HTMLImageElement;
+        const raw = img.getAttribute('src') || '';
+        let safe = false;
+        try {
+          safe = new URL(raw).protocol === 'https:';
+        } catch {
+          safe = false;
+        }
+        if (!safe) {
+          img.remove();
+          return;
+        }
+        img.setAttribute('referrerpolicy', 'no-referrer');
+        img.removeAttribute('srcset');
+      });
+      container.querySelectorAll('video').forEach((node) => {
+        const video = node as HTMLVideoElement;
+        const poster = video.getAttribute('poster');
+        if (poster && !/^https:\/\//i.test(poster)) {
+          video.removeAttribute('poster');
+        }
+        const direct = video.getAttribute('src');
+        if (direct && !/^https:\/\//i.test(direct)) {
+          video.removeAttribute('src');
+        }
+        video.querySelectorAll('source').forEach((sourceEl) => {
+          const src = sourceEl.getAttribute('src') || '';
+          if (!/^https:\/\//i.test(src)) sourceEl.remove();
+        });
+        if (!video.getAttribute('src') && video.querySelectorAll('source').length === 0) {
+          video.remove();
+        }
+      });
+      return;
+    }
+
+    const proxySource: 'dcinside' | 'arcalive' = source;
     let cancelled = false;
 
     const proxyImage = async (img: HTMLImageElement) => {
@@ -132,7 +172,7 @@ export const ProxiedHtml: React.FC<ProxiedHtmlProps> = ({
       if (normalized !== raw) img.setAttribute('src', normalized);
 
       try {
-        const dataUrl = await commHubApi.proxyImageDataUrl(source, normalized);
+        const dataUrl = await commHubApi.proxyImageDataUrl(proxySource, normalized);
         if (!cancelled && dataUrl) {
           img.setAttribute('src', dataUrl);
           img.removeAttribute('srcset');
@@ -173,7 +213,7 @@ export const ProxiedHtml: React.FC<ProxiedHtmlProps> = ({
         const normalized = normalizeUrl(raw, source);
         if (!/^https?:\/\//i.test(normalized)) return;
         try {
-          const proxied = await commHubApi.mediaProxyUrl(source, normalized);
+          const proxied = await commHubApi.mediaProxyUrl(proxySource, normalized);
           if (cancelled || !proxied) return;
           element.setAttribute(attr, proxied);
         } catch {

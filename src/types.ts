@@ -1,4 +1,4 @@
-export type SourceSite = 'dcinside' | 'arcalive';
+export type SourceSite = 'dcinside' | 'arcalive' | 'bluesky' | 'mastodon';
 
 export interface BoardSubscription {
   id: string;

@@ -3,6 +3,7 @@ CommHub Portable
 
 CommHub를 설치하지 않고 폴더째 휴대해서 실행하는 버전입니다.
 모든 설정과 로그인 세션 데이터는 이 폴더 안의 `app-data` 폴더에 저장됩니다.
+Bluesky/Mastodon 공개 계정의 글은 로그인 없이 왼쪽에서 계정을 추가해 볼 수 있습니다.
 
 Windows
 -------

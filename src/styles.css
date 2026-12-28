@@ -17,6 +17,8 @@ html, body, #root { margin: 0; height: 100%; font-family: -apple-system, BlinkMa
 .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 .dot.dcinside { background: #3b82f6; }
 .dot.arcalive { background: #f59e0b; }
+.dot.bluesky { background: #38bdf8; }
+.dot.mastodon { background: #a78bfa; }
 .tiny-del { background: transparent; border: none; color: #64748b; cursor: pointer; padding: 6px; }
 .tiny-del:hover { color: #ef4444; }
 
@@ -49,6 +51,8 @@ html, body, #root { margin: 0; height: 100%; font-family: -apple-system, BlinkMa
 .badge { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
 .badge.source-dcinside { background: rgba(59,130,246,0.2); color: #93c5fd; }
 .badge.source-arcalive { background: rgba(245,158,11,0.2); color: #fcd34d; }
+.badge.source-bluesky { background: rgba(56,189,248,0.2); color: #7dd3fc; }
+.badge.source-mastodon { background: rgba(167,139,250,0.2); color: #c4b5fd; }
 
 .pagination { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-top: 1px solid #222631; font-size: 13px; }
 .pagination button { padding: 5px 10px; border-radius: 6px; border: 1px solid #2b3242; background: #1b212d; color: #e6e8ef; cursor: pointer; }
@@ -69,6 +73,8 @@ html, body, #root { margin: 0; height: 100%; font-family: -apple-system, BlinkMa
 .post-content { line-height: 1.7; font-size: 15px; color: #dce2ee; }
 .post-content img, .post-content video { max-width: 100%; height: auto; border-radius: 8px; margin: 10px 0; }
 .post-content video { background: #000; }
+.post-content figure { margin: 10px 0; }
+.post-content blockquote { margin: 10px 0; padding: 8px 12px; border-left: 3px solid #3b4252; background: #171b24; border-radius: 6px; }
 
 .comments-section { margin-top: 18px; border-top: 1px solid #232a38; padding-top: 16px; }
 .comments-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }

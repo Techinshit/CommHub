@@ -10,6 +10,7 @@ import type {
   SourceSite,
 } from '../types';
 import { commHubApi } from '../api/commHub';
+import { isSnsSource } from '../lib/sources';
 import { ProxiedHtml } from './ProxiedHtml';
 
 interface CommentSectionProps {
@@ -23,7 +24,8 @@ function useProxiedImages(urls: string[], source: SourceSite) {
   const key = urls.join('|');
 
   useEffect(() => {
-    if (urls.length === 0) return;
+    if (urls.length === 0 || isSnsSource(source)) return;
+    const proxySource: 'dcinside' | 'arcalive' = source;
     let cancelled = false;
 
     (async () => {
@@ -31,7 +33,7 @@ function useProxiedImages(urls: string[], source: SourceSite) {
         if (cancelled) return;
         if (!url) continue;
         try {
-          const dataUrl = await commHubApi.proxyImageDataUrl(source, url);
+          const dataUrl = await commHubApi.proxyImageDataUrl(proxySource, url);
           if (cancelled) return;
           setImages((prev) => (prev[url] ? prev : { ...prev, [url]: dataUrl }));
         } catch {
@@ -197,6 +199,8 @@ export const CommentSection: React.FC<CommentSectionProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (posting) return;
+    const source = detail.source;
+    if (isSnsSource(source)) return;
 
     const hasAttachment = Boolean(selectedDccon || selectedEmoticon);
     if (!memo.trim() && !hasAttachment) return;
@@ -206,7 +210,7 @@ export const CommentSection: React.FC<CommentSectionProps> = ({
     setNotice(null);
     try {
       const comments = await commHubApi.postComment(
-        detail.source,
+        source,
         detail.boardId,
         detail.id,
         memo.trim(),
@@ -243,14 +247,18 @@ export const CommentSection: React.FC<CommentSectionProps> = ({
   return (
     <section className="comments-section">
       <div className="comments-head">
-        <h3>댓글</h3>
+        <h3>{isSnsSource(detail.source) ? '답글' : '댓글'}</h3>
         <span className="comments-count">
           {detail.commentCount || detail.comments.length}
         </span>
       </div>
 
       {detail.comments.length === 0 ? (
-        <p className="comments-empty">표시할 댓글이 없습니다.</p>
+        <p className="comments-empty">
+          {isSnsSource(detail.source)
+            ? '표시할 답글이 없습니다.'
+            : '표시할 댓글이 없습니다.'}
+        </p>
       ) : (
         <ul className="comment-list">
           {detail.comments.map((comment, index) => (
@@ -272,6 +280,11 @@ export const CommentSection: React.FC<CommentSectionProps> = ({
         </ul>
       )}
 
+      {isSnsSource(detail.source) ? (
+        <p className="comments-empty">
+          SNS 글의 답글은 읽기 전용으로 표시됩니다. 답글 작성은 원문에서 해주세요.
+        </p>
+      ) : (
       <form className="comment-form" onSubmit={handleSubmit}>
         <textarea
           value={memo}
@@ -503,6 +516,7 @@ export const CommentSection: React.FC<CommentSectionProps> = ({
         {error && <div className="comment-error">{error}</div>}
         {notice && <div className="comment-notice">{notice}</div>}
       </form>
+      )}
     </section>
   );
 };
