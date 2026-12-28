@@ -148,6 +148,7 @@ pub async fn fetch_board_posts(
         }
         SourceSite::Bluesky => crate::sns::fetch_bluesky_posts(board, page).await,
         SourceSite::Mastodon => crate::sns::fetch_mastodon_posts(board, page).await,
+        SourceSite::X => crate::x::fetch_x_posts(board, page, cookie).await,
     }
 }
 
@@ -1026,6 +1027,7 @@ pub async fn fetch_detail(
         }
         SourceSite::Bluesky => crate::sns::fetch_bluesky_detail(board_id, post_id).await,
         SourceSite::Mastodon => crate::sns::fetch_mastodon_detail(board_id, post_id).await,
+        SourceSite::X => crate::x::fetch_x_detail(board_id, post_id, cookie).await,
     }
 }
 
@@ -1766,7 +1768,7 @@ pub async fn post_comment(
             )
             .await
         }
-        SourceSite::Bluesky | SourceSite::Mastodon => {
+        SourceSite::Bluesky | SourceSite::Mastodon | SourceSite::X => {
             Err("SNS 글에는 앱에서 댓글을 작성할 수 없습니다.".to_string())
         }
     }
@@ -1803,7 +1805,7 @@ pub async fn proxy_media(
     let (referer, user_agent) = match source {
         SourceSite::Dcinside => ("https://m.dcinside.com/", MOBILE_UA),
         SourceSite::Arcalive => ("https://arca.live/", UA),
-        SourceSite::Bluesky | SourceSite::Mastodon => {
+        SourceSite::Bluesky | SourceSite::Mastodon | SourceSite::X => {
             return Err("SNS 미디어는 로컬 미디어 프록시를 사용하지 않습니다.".to_string());
         }
     };
@@ -1844,7 +1846,7 @@ pub async fn proxy_image(
     let referer = match source {
         SourceSite::Dcinside => "https://gall.dcinside.com/",
         SourceSite::Arcalive => "https://arca.live/",
-        SourceSite::Bluesky | SourceSite::Mastodon => {
+        SourceSite::Bluesky | SourceSite::Mastodon | SourceSite::X => {
             return Err("SNS 이미지는 로컬 이미지 프록시를 사용하지 않습니다.".to_string());
         }
     };

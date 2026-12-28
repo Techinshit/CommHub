@@ -59,7 +59,7 @@ impl MediaProxy {
         let source_part = match source {
             SourceSite::Dcinside => "dc",
             SourceSite::Arcalive => "arca",
-            SourceSite::Bluesky | SourceSite::Mastodon => {
+            SourceSite::Bluesky | SourceSite::Mastodon | SourceSite::X => {
                 return Err("SNS 미디어는 로컬 미디어 프록시를 사용하지 않습니다.".to_string());
             }
         };

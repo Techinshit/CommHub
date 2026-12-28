@@ -4,6 +4,7 @@ mod adapters;
 mod media_proxy;
 mod sessions;
 mod sns;
+mod x;
 
 use adapters::{fetch_board_posts, fetch_detail, post_timestamp_ms, proxy_image};
 use media_proxy::MediaProxy;
@@ -24,6 +25,7 @@ pub enum SourceSite {
     Arcalive,
     Bluesky,
     Mastodon,
+    X,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -205,13 +207,31 @@ async fn get_session_status(state: State<'_, AppState>) -> Result<sessions::Sess
 }
 
 fn cookie_domain_matches(source: &SourceSite, domain: Option<&str>) -> bool {
-    let Some(domain) = domain else { return true };
+    let Some(domain) = domain else {
+        return !matches!(source, SourceSite::X);
+    };
     let domain = domain.trim_start_matches('.');
     match source {
         SourceSite::Dcinside => domain.ends_with("dcinside.com"),
         SourceSite::Arcalive => domain == "arca.live" || domain.ends_with(".arca.live"),
+        SourceSite::X => {
+            domain == "x.com"
+                || domain.ends_with(".x.com")
+                || domain == "twitter.com"
+                || domain.ends_with(".twitter.com")
+        }
         SourceSite::Bluesky | SourceSite::Mastodon => false,
     }
+}
+
+fn has_required_x_cookies(pairs: &[(String, String)]) -> bool {
+    let has_auth = pairs
+        .iter()
+        .any(|(name, value)| name == "auth_token" && !value.trim().is_empty());
+    let has_ct0 = pairs
+        .iter()
+        .any(|(name, value)| name == "ct0" && !value.trim().is_empty());
+    has_auth && has_ct0
 }
 
 fn cookie_pairs(
@@ -221,6 +241,10 @@ fn cookie_pairs(
     cookies
         .into_iter()
         .filter(|cookie| cookie_domain_matches(source, cookie.domain()))
+        .filter(|cookie| {
+            !matches!(source, SourceSite::X)
+                || matches!(cookie.name(), "auth_token" | "ct0")
+        })
         .map(|cookie| (cookie.name().to_string(), cookie.value().to_string()))
         .collect()
 }
@@ -229,13 +253,22 @@ fn save_session_cookies(app: tauri::AppHandle, source: SourceSite, pairs: Vec<(S
     if pairs.is_empty() {
         return;
     }
+    if matches!(source, SourceSite::X) && !has_required_x_cookies(&pairs) {
+        return;
+    }
     tauri::async_runtime::spawn(async move {
         let sessions = app.state::<AppState>().sessions.clone();
         let mut mgr = sessions.lock().await;
-        if mgr.save_cookie_pairs(source, pairs).is_ok() {
-            let status = mgr.status();
-            drop(mgr);
-            let _ = app.emit("session-updated", status);
+        match mgr.save_cookie_pairs(source.clone(), pairs) {
+            Ok(()) => {
+                let status = mgr.status();
+                drop(mgr);
+                let _ = app.emit("session-updated", status);
+            }
+            Err(error) => {
+                drop(mgr);
+                let _ = app.emit("session-error", error);
+            }
         }
     });
 }
@@ -252,6 +285,12 @@ fn is_logged_in_landing(source: &SourceSite, url: &tauri::Url) -> bool {
             ) && !path.contains("/login")
         }
         SourceSite::Arcalive => host == "arca.live" && !path.starts_with("/u/login"),
+        SourceSite::X => {
+            matches!(host, "x.com" | "www.x.com" | "twitter.com" | "www.twitter.com")
+                && !path.starts_with("/i/flow")
+                && !path.starts_with("/login")
+                && !path.starts_with("/account")
+        }
         SourceSite::Bluesky | SourceSite::Mastodon => false,
     }
 }
@@ -269,6 +308,20 @@ async fn open_login_window(app: tauri::AppHandle, source: SourceSite) -> Result<
             "아카라이브 로그인",
             "https://arca.live/u/login?goto=/",
         ),
+        SourceSite::X => {
+            let opted_in = {
+                let mgr = app.state::<AppState>().sessions.clone();
+                let mgr = mgr.lock().await;
+                mgr.x_opt_in()
+            };
+            if !opted_in {
+                return Err(
+                    "X 사용에 먼저 동의해 주세요. X(트위터) 설정에서 위험 안내를 확인하고 동의해야 합니다."
+                        .to_string(),
+                );
+            }
+            ("login_x", "X(트위터) 로그인", "https://x.com/i/flow/login")
+        }
         SourceSite::Bluesky | SourceSite::Mastodon => {
             return Err("Bluesky/Mastodon 공개 피드는 로그인이 필요하지 않습니다.".to_string());
         }
@@ -320,6 +373,7 @@ async fn capture_and_save_cookies(
     let label = match source {
         SourceSite::Dcinside => "login_dcinside",
         SourceSite::Arcalive => "login_arcalive",
+        SourceSite::X => "login_x",
         SourceSite::Bluesky | SourceSite::Mastodon => {
             return Err("SNS 소스는 로그인 쿠키를 사용하지 않습니다.".to_string());
         }
@@ -343,12 +397,28 @@ async fn capture_and_save_cookies(
         .map_err(|e| e.to_string())?;
     let pairs = cookie_pairs(&source, cookies);
 
+    if matches!(source, SourceSite::X) && !has_required_x_cookies(&pairs) {
+        return Err(
+            "X 로그인 쿠키(auth_token, ct0)를 찾지 못했습니다. X 로그인 창에서 로그인을 완료한 뒤 다시 시도하세요."
+                .to_string(),
+        );
+    }
     if pairs.is_empty() {
         return Err("추출된 쿠키가 없습니다. 로그인 완료 후 다시 시도하세요.".to_string());
     }
 
     let mut mgr = state.sessions.lock().await;
     mgr.save_cookie_pairs(source, pairs)?;
+    Ok(mgr.status())
+}
+
+#[tauri::command]
+async fn set_x_opt_in(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<sessions::SessionStatus, String> {
+    let mut mgr = state.sessions.lock().await;
+    mgr.set_x_opt_in(enabled)?;
     Ok(mgr.status())
 }
 
@@ -960,6 +1030,7 @@ async fn fetch_unified_posts(
         (
             mgr.cookie_header(&SourceSite::Dcinside),
             mgr.cookie_header(&SourceSite::Arcalive),
+            mgr.cookie_header(&SourceSite::X),
         )
     };
 
@@ -973,6 +1044,7 @@ async fn fetch_unified_posts(
         let cookie = match board.source {
             SourceSite::Dcinside => cookie_headers.0.as_deref(),
             SourceSite::Arcalive => cookie_headers.1.as_deref(),
+            SourceSite::X => cookie_headers.2.as_deref(),
             SourceSite::Bluesky | SourceSite::Mastodon => None,
         };
 
@@ -1009,6 +1081,7 @@ fn source_key(source: &SourceSite) -> &'static str {
         SourceSite::Arcalive => "arcalive",
         SourceSite::Bluesky => "bluesky",
         SourceSite::Mastodon => "mastodon",
+        SourceSite::X => "x",
     }
 }
 
@@ -1088,6 +1161,7 @@ fn main() {
             get_session_status,
             open_login_window,
             capture_and_save_cookies,
+            set_x_opt_in,
             clear_session,
             list_dc_board_heads,
             list_arca_categories,
@@ -1140,5 +1214,37 @@ mod tests {
             titles,
             vec!["arca 19:00 KST", "dc newest", "dc 18:10", "arca 18:00 KST"]
         );
+    }
+
+    #[test]
+    fn x_cookie_domain_matching_is_strict() {
+        assert!(cookie_domain_matches(&SourceSite::X, Some(".x.com")));
+        assert!(cookie_domain_matches(&SourceSite::X, Some("x.com")));
+        assert!(cookie_domain_matches(
+            &SourceSite::X,
+            Some("api.x.com")
+        ));
+        assert!(cookie_domain_matches(
+            &SourceSite::X,
+            Some(".twitter.com")
+        ));
+        assert!(!cookie_domain_matches(&SourceSite::X, Some("evilx.com")));
+        assert!(!cookie_domain_matches(&SourceSite::X, Some("example.com")));
+        assert!(!cookie_domain_matches(&SourceSite::X, None));
+    }
+
+    #[test]
+    fn x_required_cookies_need_both_values() {
+        assert!(has_required_x_cookies(&[
+            ("auth_token".to_string(), "a".to_string()),
+            ("ct0".to_string(), "b".to_string()),
+        ]));
+        assert!(!has_required_x_cookies(&[
+            ("auth_token".to_string(), "a".to_string()),
+        ]));
+        assert!(!has_required_x_cookies(&[
+            ("auth_token".to_string(), " ".to_string()),
+            ("ct0".to_string(), "b".to_string()),
+        ]));
     }
 }

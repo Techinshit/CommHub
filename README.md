@@ -8,7 +8,7 @@ npx tauri dev
 
 ## 구현된 핵심 구조
 1. **구독 갤/채널 관리 (`src/App.tsx`, `subscriptions.json`)**: DCInside(정규/마이너/미니) 및 아카라이브 채널 추가·삭제·통합 피드 필터링.
-2. **격리된 동시 세션 (`src-tauri/src/sessions.rs`, `src/components/SessionModal.tsx`)**: 별도 로그인 WebView 창에서 캡차·2차 인증을 완료한 뒤 사이트별 쿠키를 `sessions.json`에 분리 저장.
+2. **격리된 동시 세션 (`src-tauri/src/sessions.rs`, `src/components/SessionModal.tsx`)**: 별도 로그인 WebView 창에서 캡차·2차 인증을 완료한 뒤 DCInside/아카라이브 쿠키는 `sessions.json`에 분리 저장하고, X 로그인 쿠키는 OS 키체인에만 저장.
 3. **본문 직접 렌더링 (`src/components/ReaderPane.tsx`, `src-tauri/src/adapters.rs`)**: Rust에서 HTML 파싱 후 프론트엔드에서 `DOMPurify`로 정제해 렌더하며, `Referer` 차단을 피하기 위해 `proxy_image_data_url`로 이미지를 Data URL 변환.
 4. **제목 하단 원문 링크 (`src/components/ReaderPane.tsx`)**: 글 선택 시 제목 바로 아래 `.original-link-bar`에 원문 이동 링크와 URL 복사 버튼 고정 배치.
 
@@ -19,6 +19,13 @@ npx tauri dev
 - 공개 글 읽기는 **로그인이 필요 없습니다**. 추가한 계정의 글만 통합 피드와 `SNS 피드` 탭에 모아 표시합니다.
 - SNS 글의 답글은 읽기 전용이며, 답글 작성·원문 이동은 글 상단의 `원문 링크로 이동`에서 진행합니다.
 - 보안을 위해 SNS 본문 HTML은 텍스트로 변환하고, 미디어는 HTTPS만 직접 표시하며, Mastodon 인스턴스는 HTTPS·공인 IP 검증 후 접근합니다.
+
+## X(트위터) 계정 구독 (선택 · 별도 동의 필요)
+- X 공식 API는 무료 읽기가 불가능하므로, 사용자가 명시적으로 동의한 경우에만 로그인 웹 세션 쿠키(`auth_token`, `ct0`)로 X 내부 GraphQL을 읽습니다.
+- 왼쪽 `로그인 세션`에서 X 위험 안내(이용약관 위반·계정 제한/정지 가능성, 로그인 만료, 내부 API 변경으로 인한 중단)를 확인하고 동의한 뒤 `X 로그인 창 열기`로 로그인합니다.
+- 쿠키는 평문 파일이 아닌 OS 키체인에만 저장되며, `X 사용 중지`를 누르면 키체인 세션도 삭제됩니다. 비밀번호는 저장하지 않습니다.
+- 구독한 계정의 공개 글만 통합 피드와 `SNS 피드` 탭에 표시하며, 글 작성·좋아요·리트윗·DM 등은 하지 않습니다.
+- X 계정은 왼쪽에서 `X (트위터)` 소스를 선택하고 `@` 없이 아이디(예: `elonmusk`)를 입력해 추가합니다.
 
 ## 포터블 빌드
 ```bash

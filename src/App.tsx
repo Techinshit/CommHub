@@ -46,6 +46,13 @@ const DEFAULT_SUBSCRIPTIONS: BoardSubscription[] = [
 const DEFAULT_SESSIONS: SessionStatus = {
   dcinside: { loggedIn: false, cookieCount: 0, updatedAt: null },
   arcalive: { loggedIn: false, cookieCount: 0, updatedAt: null },
+  x: {
+    loggedIn: false,
+    cookieCount: 0,
+    updatedAt: null,
+    optIn: false,
+    error: null,
+  },
 };
 
 interface CategoryTab {
@@ -72,6 +79,7 @@ const HubWorkspace: React.FC = () => {
 
   const [sessions, setSessions] = useState<SessionStatus>(DEFAULT_SESSIONS);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
+  const [sessionError, setSessionError] = useState<string | null>(null);
 
   // 갤/채널 추가 폼 상태
   const [newSource, setNewSource] = useState<SourceSite>('dcinside');
@@ -93,15 +101,27 @@ const HubWorkspace: React.FC = () => {
       .catch(() => {});
 
     let unlisten: (() => void) | undefined;
+    let unlistenError: (() => void) | undefined;
     listen<SessionStatus>('session-updated', (event) => {
       setSessions(event.payload);
+      setSessionError(null);
     })
       .then((fn) => {
         unlisten = fn;
       })
       .catch(() => {});
+    listen<string>('session-error', (event) => {
+      setSessionError(event.payload);
+    })
+      .then((fn) => {
+        unlistenError = fn;
+      })
+      .catch(() => {});
 
-    return () => unlisten?.();
+    return () => {
+      unlisten?.();
+      unlistenError?.();
+    };
   }, []);
 
   const targetBoards = useMemo(() => {
@@ -196,6 +216,8 @@ const HubWorkspace: React.FC = () => {
       activeCategoryId,
       sessions.dcinside.updatedAt,
       sessions.arcalive.updatedAt,
+      sessions.x.updatedAt,
+      sessions.x.optIn,
     ],
     queryFn: () =>
       commHubApi.fetchUnifiedPosts({
@@ -286,10 +308,11 @@ const HubWorkspace: React.FC = () => {
           className="session-trigger"
           onClick={() => setSessionModalOpen(true)}
         >
-          <span>동시 로그인 세션</span>
+          <span>로그인 세션</span>
           <span className="session-dots">
             <i className={sessions.dcinside.loggedIn ? 'on' : 'off'} title="DC" />
             <i className={sessions.arcalive.loggedIn ? 'on' : 'off'} title="Arca" />
+            <i className={sessions.x.loggedIn ? 'on' : 'off'} title="X" />
           </span>
         </button>
 
@@ -340,6 +363,7 @@ const HubWorkspace: React.FC = () => {
             <option value="arcalive">아카라이브</option>
             <option value="bluesky">Bluesky</option>
             <option value="mastodon">Mastodon</option>
+            <option value="x">X (트위터)</option>
           </select>
           <input
             type="text"
@@ -348,11 +372,18 @@ const HubWorkspace: React.FC = () => {
                 ? 'Bluesky 핸들 (예: alice.bsky.social)'
                 : newSource === 'mastodon'
                   ? 'Mastodon 계정 (예: Gargron@mastodon.social)'
-                  : 'boardId (예: programming)'
+                  : newSource === 'x'
+                    ? 'X 아이디 (예: elonmusk)'
+                    : 'boardId (예: programming)'
             }
             value={newBoardId}
             onChange={(e) => setNewBoardId(e.target.value)}
           />
+          {newSource === 'x' && (
+            <div className="form-hint">
+              X는 로그인 세션 설정에서 위험 안내에 동의하고 로그인해야 글을 불러옵니다.
+            </div>
+          )}
           <input
             type="text"
             placeholder="표시 이름 (선택)"
@@ -508,7 +539,7 @@ const HubWorkspace: React.FC = () => {
         {!isFetching && !postsError && posts.length === 0 && (
           <div className="feed-empty">
             {activeBoardId === 'SNS' && targetBoards.length === 0
-              ? '구독한 SNS 계정이 없습니다. 왼쪽에서 Bluesky/Mastodon 계정을 추가하세요.'
+              ? '구독한 SNS 계정이 없습니다. 왼쪽에서 Bluesky/Mastodon/X 계정을 추가하세요.'
               : activeCategoryId
                 ? activeDcBoard
                   ? '선택한 말머리에 표시할 글이 없습니다.'
@@ -580,9 +611,16 @@ const HubWorkspace: React.FC = () => {
 
       <SessionModal
         open={sessionModalOpen}
-        onClose={() => setSessionModalOpen(false)}
+        onClose={() => {
+          setSessionModalOpen(false);
+          setSessionError(null);
+        }}
         sessions={sessions}
-        onSessionsChange={setSessions}
+        onSessionsChange={(next) => {
+          setSessions(next);
+          setSessionError(null);
+        }}
+        externalError={sessionError}
       />
     </div>
   );

@@ -1,4 +1,4 @@
-export type SourceSite = 'dcinside' | 'arcalive' | 'bluesky' | 'mastodon';
+export type SourceSite = 'dcinside' | 'arcalive' | 'bluesky' | 'mastodon' | 'x';
 
 export interface BoardSubscription {
   id: string;
@@ -91,6 +91,13 @@ export interface SessionStatus {
     loggedIn: boolean;
     cookieCount: number;
     updatedAt: string | null;
+  };
+  x: {
+    loggedIn: boolean;
+    cookieCount: number;
+    updatedAt: string | null;
+    optIn: boolean;
+    error: string | null;
   };
 }
 

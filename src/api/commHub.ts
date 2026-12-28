@@ -20,11 +20,13 @@ export const commHubApi = {
     invoke<void>('save_subscriptions', { boards }),
 
   getSessionStatus: () => invoke<SessionStatus>('get_session_status'),
-  openLoginWindow: (source: 'dcinside' | 'arcalive') =>
+  openLoginWindow: (source: SourceSite) =>
     invoke<void>('open_login_window', { source }),
-  captureAndSaveCookies: (source: 'dcinside' | 'arcalive') =>
+  captureAndSaveCookies: (source: SourceSite) =>
     invoke<SessionStatus>('capture_and_save_cookies', { source }),
-  clearSession: (source: 'dcinside' | 'arcalive') =>
+  setXOptIn: (enabled: boolean) =>
+    invoke<SessionStatus>('set_x_opt_in', { enabled }),
+  clearSession: (source: SourceSite) =>
     invoke<SessionStatus>('clear_session', { source }),
 
   fetchUnifiedPosts: (input: FetchPostsInput) =>

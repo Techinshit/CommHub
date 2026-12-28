@@ -20,6 +20,7 @@
 `./app-data`로 지정해 빌드합니다. 따라서 데이터는 OS 사용자 폴더가 아니라
 실행 파일(Windows) 또는 `.app` 번들(macOS) 옆의 `app-data/`에 저장됩니다.
 이 설정은 기존 `src-tauri/tauri.conf.json`에는 적용하지 않습니다.
+단, X(트위터) 로그인 쿠키(`auth_token`, `ct0`)는 예외적으로 OS 키체인에만 저장됩니다.
 
 ## macOS 서명
 

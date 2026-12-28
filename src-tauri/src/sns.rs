@@ -207,7 +207,7 @@ fn parse_mastodon_account(raw: &str) -> Result<(String, String), String> {
     Ok((user.to_string(), host))
 }
 
-fn safe_https_url(raw: &str) -> Option<String> {
+pub(crate) fn safe_https_url(raw: &str) -> Option<String> {
     let parsed = url::Url::parse(raw.trim()).ok()?;
     if parsed.scheme() != "https" || parsed.host_str().is_none() {
         return None;
@@ -215,7 +215,7 @@ fn safe_https_url(raw: &str) -> Option<String> {
     Some(parsed.to_string())
 }
 
-fn safe_http_url(raw: &str) -> Option<String> {
+pub(crate) fn safe_http_url(raw: &str) -> Option<String> {
     let parsed = url::Url::parse(raw.trim()).ok()?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
         return None;
@@ -223,7 +223,7 @@ fn safe_http_url(raw: &str) -> Option<String> {
     Some(parsed.to_string())
 }
 
-fn escape_html(input: &str) -> String {
+pub(crate) fn escape_html(input: &str) -> String {
     input
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -232,7 +232,7 @@ fn escape_html(input: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-fn plain_text_html(text: &str) -> String {
+pub(crate) fn plain_text_html(text: &str) -> String {
     let mut out = String::from("<p>");
     for (index, line) in text.trim().split('\n').enumerate() {
         if index > 0 {
@@ -244,7 +244,7 @@ fn plain_text_html(text: &str) -> String {
     out
 }
 
-fn summarize_title(text: &str, fallback: &str) -> String {
+pub(crate) fn summarize_title(text: &str, fallback: &str) -> String {
     let line = text
         .lines()
         .map(str::trim)
