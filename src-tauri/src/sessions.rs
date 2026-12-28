@@ -130,13 +130,24 @@ impl SessionManager {
         }
     }
 
-    fn persist(&self) -> Result<(), String> {
+    fn persist_store(&self, store: &SessionStore) -> Result<(), String> {
         if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(parent).map_err(|e| {
+                format!(
+                    "세션 저장 폴더를 만들지 못했습니다 ({}): {e}. 앱을 쓰기 가능한 위치로 옮기거나 일반 설치 버전을 사용해 주세요.",
+                    parent.display()
+                )
+            })?;
         }
-        let json = serde_json::to_string_pretty(&self.store).map_err(|e| e.to_string())?;
-        std::fs::write(&self.path, json).map_err(|e| e.to_string())
+        let json = serde_json::to_string_pretty(store).map_err(|e| e.to_string())?;
+        std::fs::write(&self.path, json).map_err(|e| {
+            format!(
+                "세션 파일을 저장하지 못했습니다 ({}): {e}. 앱을 쓰기 가능한 위치로 옮기거나 일반 설치 버전을 사용해 주세요.",
+                self.path.display()
+            )
+        })
     }
+
 
     fn save_x_cookie_pairs(&mut self, pairs: Vec<(String, String)>) -> Result<(), String> {
         if !self.store.x_opt_in {
@@ -154,6 +165,16 @@ impl SessionManager {
             .filter(|value| !value.trim().is_empty())
             .cloned()
             .ok_or_else(|| "X 보안 쿠키(ct0)를 찾지 못했습니다. X 로그인을 완료한 뒤 다시 시도하세요.".to_string())?;
+        let previous_keychain = match (
+            self.x_cookies.get("auth_token"),
+            self.x_cookies.get("ct0"),
+        ) {
+            (Some(auth_token), Some(ct0)) => Some(XKeychainPayload {
+                auth_token: auth_token.clone(),
+                ct0: ct0.clone(),
+            }),
+            _ => None,
+        };
         write_x_keychain(&XKeychainPayload {
             auth_token: auth_token.clone(),
             ct0: ct0.clone(),
@@ -161,11 +182,24 @@ impl SessionManager {
         let mut saved = HashMap::new();
         saved.insert("auth_token".to_string(), auth_token);
         saved.insert("ct0".to_string(), ct0);
+        let now = Utc::now().format("%Y-%m-%d %H:%M UTC").to_string();
+        let mut next_store = self.store.clone();
+        next_store.x_updated_at = Some(now);
+        if let Err(error) = self.persist_store(&next_store) {
+            match previous_keychain {
+                Some(payload) => {
+                    let _ = write_x_keychain(&payload);
+                }
+                None => {
+                    let _ = delete_x_keychain();
+                }
+            }
+            return Err(error);
+        }
+        self.store = next_store;
         self.x_cookies = saved;
         self.x_error = None;
-        let now = Utc::now().format("%Y-%m-%d %H:%M UTC").to_string();
-        self.store.x_updated_at = Some(now);
-        self.persist()
+        Ok(())
     }
 
     pub fn save_cookie_pairs(
@@ -178,56 +212,79 @@ impl SessionManager {
         }
         let map: HashMap<String, String> = pairs.into_iter().collect();
         let now = Utc::now().format("%Y-%m-%d %H:%M UTC").to_string();
+        let mut next_store = self.store.clone();
         match source {
             SourceSite::Dcinside => {
-                self.store.dcinside_cookies = map;
-                self.store.dcinside_updated_at = Some(now);
+                next_store.dcinside_cookies = map;
+                next_store.dcinside_updated_at = Some(now);
             }
             SourceSite::Arcalive => {
-                self.store.arcalive_cookies = map;
-                self.store.arcalive_updated_at = Some(now);
+                next_store.arcalive_cookies = map;
+                next_store.arcalive_updated_at = Some(now);
             }
             SourceSite::Bluesky | SourceSite::Mastodon => {
                 return Err("SNS 소스는 로그인 쿠키를 저장하지 않습니다.".to_string());
             }
             SourceSite::X => unreachable!(),
         }
-        self.persist()
+        self.persist_store(&next_store)?;
+        self.store = next_store;
+        Ok(())
     }
 
     pub fn set_x_opt_in(&mut self, enabled: bool) -> Result<(), String> {
         if enabled {
-            self.store.x_opt_in = true;
+            let mut next_store = self.store.clone();
+            next_store.x_opt_in = true;
+            self.persist_store(&next_store)?;
+            self.store = next_store;
             self.x_error = None;
-            return self.persist();
+            return Ok(());
         }
-        delete_x_keychain()?;
+        let mut next_store = self.store.clone();
+        next_store.x_opt_in = false;
+        next_store.x_updated_at = None;
+        self.persist_store(&next_store)?;
+        if let Err(error) = delete_x_keychain() {
+            let _ = self.persist_store(&self.store);
+            return Err(error);
+        }
+        self.store = next_store;
         self.x_cookies.clear();
         self.x_error = None;
-        self.store.x_updated_at = None;
-        self.store.x_opt_in = false;
-        self.persist()
+        Ok(())
     }
 
     pub fn clear(&mut self, source: SourceSite) -> Result<(), String> {
+        if matches!(source, SourceSite::X) {
+            let mut next_store = self.store.clone();
+            next_store.x_updated_at = None;
+            self.persist_store(&next_store)?;
+            if let Err(error) = delete_x_keychain() {
+                let _ = self.persist_store(&self.store);
+                return Err(error);
+            }
+            self.store = next_store;
+            self.x_cookies.clear();
+            self.x_error = None;
+            return Ok(());
+        }
+        let mut next_store = self.store.clone();
         match source {
             SourceSite::Dcinside => {
-                self.store.dcinside_cookies.clear();
-                self.store.dcinside_updated_at = None;
+                next_store.dcinside_cookies.clear();
+                next_store.dcinside_updated_at = None;
             }
             SourceSite::Arcalive => {
-                self.store.arcalive_cookies.clear();
-                self.store.arcalive_updated_at = None;
+                next_store.arcalive_cookies.clear();
+                next_store.arcalive_updated_at = None;
             }
-            SourceSite::X => {
-                delete_x_keychain()?;
-                self.x_cookies.clear();
-                self.x_error = None;
-                self.store.x_updated_at = None;
-            }
-            SourceSite::Bluesky | SourceSite::Mastodon => {}
+            SourceSite::Bluesky | SourceSite::Mastodon => return Ok(()),
+            SourceSite::X => unreachable!(),
         }
-        self.persist()
+        self.persist_store(&next_store)?;
+        self.store = next_store;
+        Ok(())
     }
 
     pub fn x_opt_in(&self) -> bool {
@@ -330,5 +387,25 @@ mod tests {
             .unwrap_err();
         assert!(err.contains("동의"));
         assert!(mgr.cookie_pairs(&SourceSite::X).is_empty());
+    }
+
+    #[test]
+    fn persist_failure_rolls_back_x_opt_in() {
+        let blocker = std::env::temp_dir().join(format!(
+            "commhub-blocker-{}.tmp",
+            std::process::id()
+        ));
+        std::fs::write(&blocker, b"x").unwrap();
+        let mut mgr = SessionManager {
+            path: blocker.join("sessions.json"),
+            store: SessionStore::default(),
+            x_cookies: HashMap::new(),
+            x_error: None,
+        };
+        let err = mgr.set_x_opt_in(true).unwrap_err();
+        assert!(err.contains("세션 저장 폴더를 만들지 못했습니다"));
+        assert!(!mgr.x_opt_in());
+        assert!(!mgr.status().x.opt_in);
+        let _ = std::fs::remove_file(&blocker);
     }
 }

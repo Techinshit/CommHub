@@ -1137,13 +1137,76 @@ async fn proxy_image_data_url(
     proxy_image(source, &image_url, cookie.as_deref()).await
 }
 
+fn dir_is_writable(dir: &PathBuf) -> bool {
+    if std::fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let probe = dir.join(format!(".commhub-write-test-{}", std::process::id()));
+    match std::fs::write(&probe, b"ok") {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// 포터블 앱이 읽기 전용 위치(예: macOS App Translocation)에서 실행되면
+/// 실행 파일 옆 app-data에 쓸 수 없다. 이 경우 쓰기 가능한 사용자 폴더로 자동 전환한다.
+fn resolve_data_dir(app: &tauri::App) -> PathBuf {
+    let preferred = app
+        .path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("local.commhub.desktop"));
+    if dir_is_writable(&preferred) {
+        return preferred;
+    }
+
+    let mut candidates = Vec::new();
+    if let Ok(home) = app.path().home_dir() {
+        if cfg!(target_os = "windows") {
+            let base = std::env::var_os("APPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join("AppData").join("Roaming"));
+            candidates.push(base.join("local.commhub.desktop"));
+        } else if cfg!(target_os = "macos") {
+            candidates.push(
+                home.join("Library")
+                    .join("Application Support")
+                    .join("local.commhub.desktop"),
+            );
+        } else {
+            candidates.push(
+                home.join(".local")
+                    .join("share")
+                    .join("local.commhub.desktop"),
+            );
+        }
+        candidates.push(home.join(".commhub"));
+    }
+    candidates.push(std::env::temp_dir().join("local.commhub.desktop"));
+
+    for candidate in candidates {
+        if dir_is_writable(&candidate) {
+            for name in ["subscriptions.json", "sessions.json"] {
+                let source = preferred.join(name);
+                let target = candidate.join(name);
+                if !target.exists() {
+                    if let Ok(bytes) = std::fs::read(&source) {
+                        let _ = std::fs::write(&target, bytes);
+                    }
+                }
+            }
+            return candidate;
+        }
+    }
+    preferred
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
-            let data_dir = app
-                .path()
-                .app_data_dir()
-                .expect("failed to resolve app_data_dir");
+            let data_dir = resolve_data_dir(app);
             std::fs::create_dir_all(&data_dir).ok();
 
             let sessions = Arc::new(Mutex::new(SessionManager::load(&data_dir)));
@@ -1246,5 +1309,16 @@ mod tests {
             ("auth_token".to_string(), " ".to_string()),
             ("ct0".to_string(), "b".to_string()),
         ]));
+    }
+
+    #[test]
+    fn writable_data_dir_probe_rejects_file_path() {
+        let file_path = std::env::temp_dir().join(format!(
+            "commhub-not-a-dir-{}.tmp",
+            std::process::id()
+        ));
+        std::fs::write(&file_path, b"x").unwrap();
+        assert!(!dir_is_writable(&file_path));
+        let _ = std::fs::remove_file(&file_path);
     }
 }
