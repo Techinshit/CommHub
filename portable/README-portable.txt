@@ -3,9 +3,12 @@ CommHub Portable
 
 CommHub를 설치하지 않고 폴더째 휴대해서 실행하는 버전입니다.
 모든 설정과 로그인 세션 데이터는 이 폴더 안의 `app-data` 폴더에 저장됩니다.
+앱을 껐다 켜도 구독 목록(DCInside/아카라이브/Bluesky/Mastodon/X)이 유지됩니다.
+`README.txt`와 `.commhub-portable` 파일은 포터블 폴더 판별에 사용되므로 삭제하지 마세요.
 Bluesky/Mastodon 공개 계정의 글은 로그인 없이 왼쪽에서 계정을 추가해 볼 수 있습니다.
 X(트위터) 글은 왼쪽 `로그인 세션`에서 위험 안내에 동의하고 로그인한 뒤 구독 계정을 추가해야 합니다.
 X 로그인 쿠키는 app-data가 아니라 운영체제 키체인에 저장되며, `X 사용 중지` 시 삭제됩니다.
+실행 위치가 읽기 전용(예: macOS App Translocation)이면 자동으로 사용자 데이터 폴더에 저장됩니다.
 
 Windows
 -------

@@ -32,7 +32,7 @@ npx tauri dev
 node portable/build-portable.mjs all
 ```
 - 결과물: `portable/dist/CommHub-Portable-<version>-windows-x64.zip`, `portable/dist/CommHub-Portable-<version>-macos-universal.zip`
-- 포터블 앱은 설정·세션 데이터를 실행 파일 옆 `app-data/`에 저장합니다.
+- 포터블 앱은 실행 파일/`CommHub.app` 옆의 `app-data/`에 설정·세션 데이터를 저장하며, 앱을 껐다 켜도 구독 목록이 유지됩니다. 읽기 전용 위치에서 실행되면 자동으로 사용자 데이터 폴더로 전환됩니다.
 - 자세한 사용법은 [`portable/README.md`](./portable/README.md)를 참고하세요.
 
 ## 라이선스

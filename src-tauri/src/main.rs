@@ -1151,54 +1151,118 @@ fn dir_is_writable(dir: &PathBuf) -> bool {
     }
 }
 
-/// 포터블 앱이 읽기 전용 위치(예: macOS App Translocation)에서 실행되면
-/// 실행 파일 옆 app-data에 쓸 수 없다. 이 경우 쓰기 가능한 사용자 폴더로 자동 전환한다.
-fn resolve_data_dir(app: &tauri::App) -> PathBuf {
-    let preferred = app
-        .path()
-        .app_data_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("local.commhub.desktop"));
-    if dir_is_writable(&preferred) {
-        return preferred;
+fn portable_root_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let exe_dir = exe.parent()?.to_path_buf();
+    let mut roots = Vec::new();
+    if cfg!(target_os = "macos") {
+        // .../CommHub-Portable/CommHub.app/Contents/MacOS/comm-hub-tauri
+        // 데이터는 .app 번들 밖의 포터블 폴더에 저장한다.
+        if exe_dir.file_name().and_then(|n| n.to_str()) == Some("MacOS") {
+            if let Some(contents) = exe_dir.parent() {
+                if let Some(app_bundle) = contents.parent() {
+                    if app_bundle.extension().and_then(|e| e.to_str()) == Some("app") {
+                        if let Some(root) = app_bundle.parent() {
+                            roots.push(root.to_path_buf());
+                        }
+                    }
+                }
+            }
+        }
     }
+    roots.push(exe_dir);
+    roots.into_iter().find(|root| {
+        root.join(".commhub-portable").exists()
+            || std::fs::read_to_string(root.join("README.txt"))
+                .map(|text| text.contains("CommHub Portable"))
+                .unwrap_or(false)
+    })
+}
 
-    let mut candidates = Vec::new();
+fn standard_user_data_dir(app: &tauri::App) -> PathBuf {
     if let Ok(home) = app.path().home_dir() {
         if cfg!(target_os = "windows") {
             let base = std::env::var_os("APPDATA")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| home.join("AppData").join("Roaming"));
-            candidates.push(base.join("local.commhub.desktop"));
-        } else if cfg!(target_os = "macos") {
-            candidates.push(
-                home.join("Library")
-                    .join("Application Support")
-                    .join("local.commhub.desktop"),
-            );
-        } else {
-            candidates.push(
-                home.join(".local")
-                    .join("share")
-                    .join("local.commhub.desktop"),
-            );
+            return base.join("local.commhub.desktop");
         }
-        candidates.push(home.join(".commhub"));
+        if cfg!(target_os = "macos") {
+            return home
+                .join("Library")
+                .join("Application Support")
+                .join("local.commhub.desktop");
+        }
+        return home
+            .join(".local")
+            .join("share")
+            .join("local.commhub.desktop");
     }
-    candidates.push(std::env::temp_dir().join("local.commhub.desktop"));
+    std::env::temp_dir().join("local.commhub.desktop")
+}
 
-    for candidate in candidates {
-        if dir_is_writable(&candidate) {
-            for name in ["subscriptions.json", "sessions.json"] {
-                let source = preferred.join(name);
-                let target = candidate.join(name);
-                if !target.exists() {
-                    if let Ok(bytes) = std::fs::read(&source) {
-                        let _ = std::fs::write(&target, bytes);
-                    }
-                }
-            }
-            return candidate;
+/// 새 데이터 폴더가 비어 있으면 이전 버전이 사용하던 위치에서 최신 파일을 복사한다.
+fn migrate_legacy_data(target: &PathBuf, sources: &[PathBuf]) {
+    for name in ["subscriptions.json", "sessions.json"] {
+        let target_path = target.join(name);
+        if target_path.exists() {
+            continue;
         }
+        let latest = sources
+            .iter()
+            .filter_map(|dir| {
+                let path = dir.join(name);
+                let meta = std::fs::metadata(&path).ok()?;
+                if !meta.is_file() {
+                    return None;
+                }
+                Some((meta.modified().ok(), path))
+            })
+            .max_by(|a, b| match (&a.0, &b.0) {
+                (Some(x), Some(y)) => x.cmp(y),
+                (Some(_), None) => std::cmp::Ordering::Greater,
+                (None, Some(_)) => std::cmp::Ordering::Less,
+                (None, None) => std::cmp::Ordering::Equal,
+            });
+        if let Some((_, source_path)) = latest {
+            if let Ok(bytes) = std::fs::read(&source_path) {
+                let _ = std::fs::write(&target_path, bytes);
+            }
+        }
+    }
+}
+
+/// 포터블 앱은 압축을 푼 폴더의 `app-data`를 우선 사용한다.
+/// 읽기 전용 위치(예: macOS App Translocation)이면 쓰기 가능한 사용자 폴더로 전환한다.
+fn resolve_data_dir(app: &tauri::App) -> PathBuf {
+    let preferred = app
+        .path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("local.commhub.desktop"));
+    let user_fallback = standard_user_data_dir(app);
+    let legacy_sources = vec![preferred.clone(), user_fallback.clone()];
+
+    if let Some(root) = portable_root_dir() {
+        let portable_data = root.join("app-data");
+        if dir_is_writable(&portable_data) {
+            migrate_legacy_data(&portable_data, &legacy_sources);
+            return portable_data;
+        }
+    }
+
+    if dir_is_writable(&preferred) {
+        migrate_legacy_data(&preferred, &[user_fallback.clone()]);
+        return preferred;
+    }
+
+    if dir_is_writable(&user_fallback) {
+        migrate_legacy_data(&user_fallback, &[preferred.clone()]);
+        return user_fallback;
+    }
+
+    let temp = std::env::temp_dir().join("local.commhub.desktop");
+    if dir_is_writable(&temp) {
+        return temp;
     }
     preferred
 }
@@ -1320,5 +1384,33 @@ mod tests {
         std::fs::write(&file_path, b"x").unwrap();
         assert!(!dir_is_writable(&file_path));
         let _ = std::fs::remove_file(&file_path);
+    }
+
+    #[test]
+    fn migrates_legacy_data_without_overwriting_existing_files() {
+        let base = std::env::temp_dir().join(format!(
+            "commhub-migrate-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let old_dir = base.join("old");
+        let new_dir = base.join("new");
+        std::fs::create_dir_all(&old_dir).unwrap();
+        std::fs::create_dir_all(&new_dir).unwrap();
+        std::fs::write(old_dir.join("subscriptions.json"), b"[{\"old\":true}]").unwrap();
+        std::fs::write(new_dir.join("subscriptions.json"), b"[{\"new\":true}]").unwrap();
+        std::fs::write(old_dir.join("sessions.json"), b"{\"x_opt_in\":true}").unwrap();
+
+        migrate_legacy_data(&new_dir, &[old_dir.clone()]);
+
+        assert_eq!(
+            std::fs::read_to_string(new_dir.join("subscriptions.json")).unwrap(),
+            "[{\"new\":true}]"
+        );
+        assert_eq!(
+            std::fs::read_to_string(new_dir.join("sessions.json")).unwrap(),
+            "{\"x_opt_in\":true}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -21,6 +21,7 @@ html, body, #root { margin: 0; height: 100%; font-family: -apple-system, BlinkMa
 .dot.mastodon { background: #a78bfa; }
 .dot.x { background: #e2e8f0; }
 .form-hint { font-size: 11px; line-height: 1.45; color: #fbbf24; }
+.form-error { font-size: 11px; line-height: 1.45; color: #fca5a5; word-break: break-word; }
 .tiny-del { background: transparent; border: none; color: #64748b; cursor: pointer; padding: 6px; }
 .tiny-del:hover { color: #ef4444; }
 

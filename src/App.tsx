@@ -80,6 +80,7 @@ const HubWorkspace: React.FC = () => {
   const [sessions, setSessions] = useState<SessionStatus>(DEFAULT_SESSIONS);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
+  const [storageError, setStorageError] = useState<string | null>(null);
 
   // 갤/채널 추가 폼 상태
   const [newSource, setNewSource] = useState<SourceSite>('dcinside');
@@ -276,7 +277,12 @@ const HubWorkspace: React.FC = () => {
     setSubscriptions(next);
     setNewBoardId('');
     setNewBoardName('');
-    await commHubApi.saveSubscriptions(next).catch(() => {});
+    try {
+      await commHubApi.saveSubscriptions(next);
+      setStorageError(null);
+    } catch (e) {
+      setStorageError(`구독 저장 실패: ${String(e)}`);
+    }
   };
 
   const selectBoard = (id: string) => {
@@ -291,7 +297,12 @@ const HubWorkspace: React.FC = () => {
     const next = subscriptions.filter((b) => b.id !== id);
     setSubscriptions(next);
     if (activeBoardId === id) selectBoard('ALL');
-    await commHubApi.saveSubscriptions(next).catch(() => {});
+    try {
+      await commHubApi.saveSubscriptions(next);
+      setStorageError(null);
+    } catch (e) {
+      setStorageError(`구독 저장 실패: ${String(e)}`);
+    }
   };
 
   return (
@@ -403,6 +414,7 @@ const HubWorkspace: React.FC = () => {
           <button type="submit" className="primary-btn full">
             <Plus size={14} /> 추가
           </button>
+          {storageError && <div className="form-error">{storageError}</div>}
         </form>
       </aside>
 

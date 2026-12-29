@@ -17,8 +17,10 @@
 ## 포터블 동작
 
 `portable/tauri.portable.conf.json`에서 Tauri v2의 `app.appDirectoriesOverride`를
-`./app-data`로 지정해 빌드합니다. 따라서 데이터는 OS 사용자 폴더가 아니라
-실행 파일(Windows) 또는 `.app` 번들(macOS) 옆의 `app-data/`에 저장됩니다.
+`./app-data`로 지정해 빌드합니다. 실행 중에는 앱이 실행 파일 위치를 기준으로
+포터블 폴더(`CommHub.exe` 옆 또는 macOS의 `CommHub.app` 옆)의 `app-data/`를
+찾아 사용하고, 없으면 생성합니다. `.commhub-portable` 또는 `README.txt`의
+`CommHub Portable` 문구로 포터블 실행을 판별하므로 이 파일들을 삭제하지 마세요.
 이 설정은 기존 `src-tauri/tauri.conf.json`에는 적용하지 않습니다.
 단, X(트위터) 로그인 쿠키(`auth_token`, `ct0`)는 예외적으로 OS 키체인에만 저장됩니다.
 실행 위치가 읽기 전용이면 앱은 자동으로 쓰기 가능한 사용자 데이터 폴더로 전환합니다.

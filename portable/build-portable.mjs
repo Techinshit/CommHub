@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,7 @@ function run(command, args, options = {}) {
 function copyCommonFiles(stageDir) {
   copyFileSync(path.join(root, 'LICENSE'), path.join(stageDir, 'LICENSE'));
   copyFileSync(path.join(portableDir, 'README-portable.txt'), path.join(stageDir, 'README.txt'));
+  writeFileSync(path.join(stageDir, '.commhub-portable'), 'portable\n');
 }
 
 function buildMac() {
