@@ -9,7 +9,7 @@ npx tauri dev
 ## 구현된 핵심 구조
 1. **구독 갤/채널 관리 (`src/App.tsx`, `subscriptions.json`)**: DCInside(정규/마이너/미니) 및 아카라이브 채널 추가·삭제·통합 피드 필터링.
 2. **격리된 동시 세션 (`src-tauri/src/sessions.rs`, `src/components/SessionModal.tsx`)**: 별도 로그인 WebView 창에서 캡차·2차 인증을 완료한 뒤 DCInside/아카라이브 쿠키는 `sessions.json`에 분리 저장하고, X 로그인 쿠키는 OS 키체인에만 저장.
-3. **본문 직접 렌더링 (`src/components/ReaderPane.tsx`, `src-tauri/src/adapters.rs`)**: Rust에서 HTML 파싱 후 프론트엔드에서 `DOMPurify`로 정제해 렌더하며, `Referer` 차단을 피하기 위해 `proxy_image_data_url`로 이미지를 Data URL 변환.
+3. **본문 직접 렌더링 (`src/components/ReaderPane.tsx`, `src-tauri/src/adapters.rs`)**: Rust에서 HTML 파싱 후 프론트엔드에서 `DOMPurify`로 정제해 렌더하며, `Referer` 차단을 피하기 위해 `proxy_image_data_url`로 이미지를 Data URL 변환. DCInside는 공식 앱 API(`src-tauri/src/dc_app.rs`)로 목록·본문·댓글을 읽어 웹 페이지 차단과 무관하게 동작합니다.
 4. **제목 하단 원문 링크 (`src/components/ReaderPane.tsx`)**: 글 선택 시 제목 바로 아래 `.original-link-bar`에 원문 이동 링크와 URL 복사 버튼 고정 배치.
 
 ## SNS 계정 구독 (Bluesky / Mastodon)

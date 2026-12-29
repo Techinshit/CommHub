@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod adapters;
+mod dc_app;
 mod media_proxy;
 mod sessions;
 mod sns;

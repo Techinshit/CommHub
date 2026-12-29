@@ -99,6 +99,7 @@ fn build_client_with_ua(
         .map_err(|e| e.to_string())
 }
 
+#[allow(dead_code)]
 fn dc_board_url(board_id: &str, is_minor: bool, page: u32, concept_only: bool) -> String {
     let base = if is_minor {
         format!(
@@ -152,6 +153,7 @@ pub async fn fetch_board_posts(
     }
 }
 
+#[allow(dead_code)]
 fn parse_dc_board_heads(html: &str) -> Vec<DcBoardHead> {
     let doc = Html::parse_document(html);
     let Ok(link_sel) = Selector::parse(".center_box a[onclick]") else {
@@ -198,20 +200,10 @@ fn parse_dc_board_heads(html: &str) -> Vec<DcBoardHead> {
 
 pub async fn dc_board_heads(
     board_id: &str,
-    is_minor: bool,
-    cookie: Option<&str>,
+    _is_minor: bool,
+    _cookie: Option<&str>,
 ) -> Result<Vec<DcBoardHead>, String> {
-    let url = dc_board_url(board_id, is_minor, 1, false);
-    let client = build_client("https://gall.dcinside.com/", cookie)?;
-    let html = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .text()
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(parse_dc_board_heads(&html))
+    crate::dc_app::dc_board_heads(board_id).await
 }
 
 async fn fetch_dc_posts(
@@ -219,96 +211,9 @@ async fn fetch_dc_posts(
     page: u32,
     concept_only: bool,
     head_id: Option<&str>,
-    cookie: Option<&str>,
+    _cookie: Option<&str>,
 ) -> Result<Vec<PostSummary>, String> {
-    let is_minor = board.is_minor_gallery.unwrap_or(false);
-    let mut url = dc_board_url(&board.board_id, is_minor, page, concept_only);
-    if let Some(head) = head_id.filter(|head| !head.is_empty()) {
-        let head_query = {
-            let mut query = url::form_urlencoded::Serializer::new(String::new());
-            query.append_pair("search_head", head);
-            query.finish()
-        };
-        url.push('&');
-        url.push_str(&head_query);
-    }
-    let client = build_client("https://gall.dcinside.com/", cookie)?;
-    let html = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .text()
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let doc = Html::parse_document(&html);
-    let row_sel = Selector::parse("tr.ub-content").map_err(|e| e.to_string())?;
-    let num_sel = Selector::parse("td.gall_num").map_err(|e| e.to_string())?;
-    let title_sel = Selector::parse("td.gall_tit > a").map_err(|e| e.to_string())?;
-    let author_sel = Selector::parse("td.gall_writer").map_err(|e| e.to_string())?;
-    let date_sel = Selector::parse("td.gall_date").map_err(|e| e.to_string())?;
-    let rec_sel = Selector::parse("td.gall_recommend").map_err(|e| e.to_string())?;
-
-    let mut posts = Vec::new();
-    for row in doc.select(&row_sel) {
-        let id = row
-            .select(&num_sel)
-            .next()
-            .map(|el| el.text().collect::<String>().trim().to_string())
-            .unwrap_or_default();
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
-            continue;
-        }
-        let title = row
-            .select(&title_sel)
-            .next()
-            .map(|el| el.text().collect::<String>().trim().to_string())
-            .unwrap_or_default();
-        let author = row
-            .select(&author_sel)
-            .next()
-            .and_then(|el| el.value().attr("data-nick"))
-            .unwrap_or("익명")
-            .to_string();
-        let created_at = row
-            .select(&date_sel)
-            .next()
-            .and_then(|el| el.value().attr("title").or_else(|| None))
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| {
-                row.select(&date_sel)
-                    .next()
-                    .map(|el| el.text().collect::<String>().trim().to_string())
-                    .unwrap_or_default()
-            });
-        let recommend_count = row
-            .select(&rec_sel)
-            .next()
-            .map(|el| {
-                el.text()
-                    .collect::<String>()
-                    .trim()
-                    .parse::<i32>()
-                    .unwrap_or(0)
-            })
-            .unwrap_or(0);
-
-        posts.push(PostSummary {
-            id: id.clone(),
-            source: SourceSite::Dcinside,
-            board_id: board.board_id.clone(),
-            board_name: board.board_name.clone(),
-            title,
-            author,
-            created_at: format_post_time(&created_at),
-            comment_count: 0,
-            recommend_count,
-            original_url: dc_post_url(&board.board_id, &id, is_minor),
-            is_notice: Some(false),
-        });
-    }
-    Ok(posts)
+    crate::dc_app::fetch_dc_posts(board, page, concept_only, head_id).await
 }
 
 /// 아카라이브 웹 페이지는 Cloudflare 챌린지에 막히므로, 공식 앱이 쓰는 JSON API를 사용한다.
@@ -659,6 +564,7 @@ fn is_cloudflare_challenge(html: &str) -> bool {
     html.contains("Just a moment") || html.contains("cf_chl_opt") || html.contains("_cf_chl")
 }
 
+#[allow(dead_code)]
 fn dc_page_problem(status: reqwest::StatusCode, html: &str) -> Option<String> {
     if is_cloudflare_challenge(html) {
         return Some(format!(
@@ -675,6 +581,7 @@ fn dc_page_problem(status: reqwest::StatusCode, html: &str) -> Option<String> {
     None
 }
 
+#[allow(dead_code)]
 struct ParsedDcDetail {
     title: Option<String>,
     author: Option<String>,
@@ -921,55 +828,21 @@ async fn fetch_dc_detail(
     is_minor: bool,
     cookie: Option<&str>,
 ) -> Result<PostDetail, String> {
+    let view = crate::dc_app::fetch_dc_view(board_id, post_id).await?;
+    let comments = crate::dc_app::fetch_dc_comments(board_id, post_id)
+        .await
+        .unwrap_or_default();
     let url = dc_post_url(board_id, post_id, is_minor);
-    let referer = dc_board_url(board_id, is_minor, 1, false);
-    let client = build_client(&referer, cookie)?;
-    let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
-    let status = resp.status();
-    let html = resp.text().await.map_err(|e| e.to_string())?;
-    let mut parsed = {
-        // scraper::Html은 Send가 아니므로 await 전에 반드시 스코프를 벗어나게 한다.
-        let doc = Html::parse_document(&html);
-        parse_dc_detail(&doc)
-    };
-    let mut problem = dc_page_problem(status, &html);
-
-    // 데스크톱 뷰가 Cloudflare 챌린지/개편 등으로 본문을 주지 않으면 모바일 뷰로 재시도한다.
-    if parsed.content_html.is_none() {
+    let content_html = if view.content_html.to_ascii_lowercase().contains("<iframe") {
         let mobile_url = format!("https://m.dcinside.com/board/{}/{}", board_id, post_id);
-        if let Ok(client) = build_client_with_ua("https://m.dcinside.com/", cookie, MOBILE_UA) {
-            if let Ok(resp) = client.get(&mobile_url).send().await {
-                let mobile_status = resp.status();
-                if let Ok(mobile_html) = resp.text().await {
-                    let mobile = {
-                        let mobile_doc = Html::parse_document(&mobile_html);
-                        parse_dc_detail(&mobile_doc)
-                    };
-
-                    parsed.title = parsed.title.or(mobile.title);
-                    parsed.author = parsed.author.or(mobile.author);
-                    parsed.created_at = parsed.created_at.or(mobile.created_at);
-                    parsed.content_html = mobile.content_html;
-                    if parsed.comments.is_empty() {
-                        parsed.comments = mobile.comments;
-                    }
-                    parsed.comment_count = parsed.comment_count.or(mobile.comment_count);
-                    problem = dc_page_problem(mobile_status, &mobile_html).or(problem);
-                }
-            }
-        }
-    }
-
-    let content_html = parsed.content_html.ok_or_else(|| {
-        problem.unwrap_or_else(|| {
-            "DCInside 본문(.write_div/.thum-txtin)을 찾지 못했습니다.".to_string()
-        })
-    })?;
-    let mobile_url = format!("https://m.dcinside.com/board/{}/{}", board_id, post_id);
-    let content_html = if content_html.to_ascii_lowercase().contains("<iframe") {
-        resolve_dc_movie_embeds(content_html, &mobile_url, cookie).await
+        resolve_dc_movie_embeds(view.content_html, &mobile_url, cookie).await
     } else {
-        content_html
+        view.content_html
+    };
+    let title = if view.title.trim().is_empty() {
+        format!("글 #{}", post_id)
+    } else {
+        view.title
     };
 
     Ok(PostDetail {
@@ -977,14 +850,14 @@ async fn fetch_dc_detail(
         source: SourceSite::Dcinside,
         board_id: board_id.to_string(),
         board_name: board_id.to_string(),
-        title: parsed.title.unwrap_or_else(|| format!("글 #{}", post_id)),
-        author: parsed.author.unwrap_or_else(|| "익명".to_string()),
-        created_at: format_post_time(&parsed.created_at.unwrap_or_default()),
-        comment_count: parsed.comment_count.unwrap_or(parsed.comments.len() as u32),
-        recommend_count: 0,
+        title,
+        author: view.author,
+        created_at: format_post_time(&view.created_at),
+        comment_count: view.comment_count.unwrap_or(comments.len() as u32),
+        recommend_count: view.recommend_count,
         original_url: url,
         content_html,
-        comments: parsed.comments,
+        comments,
     })
 }
 
