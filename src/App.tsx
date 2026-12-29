@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { listen } from '@tauri-apps/api/event';
 import {
   AlertTriangle,
+  Download,
   Plus,
   RefreshCw,
   Search,
@@ -16,6 +17,7 @@ import type {
   PostSummary,
   SessionStatus,
   SourceSite,
+  UpdateInfo,
 } from './types';
 import { commHubApi } from './api/commHub';
 import { ReaderPane } from './components/ReaderPane';
@@ -81,6 +83,15 @@ const HubWorkspace: React.FC = () => {
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [dismissedUpdate, setDismissedUpdate] = useState<string | null>(() => {
+    try {
+      return window.localStorage.getItem('commhub:dismissedUpdate');
+    } catch {
+      return null;
+    }
+  });
+  const [resetNonce, setResetNonce] = useState(0);
 
   // 갤/채널 추가 폼 상태
   const [newSource, setNewSource] = useState<SourceSite>('dcinside');
@@ -122,6 +133,22 @@ const HubWorkspace: React.FC = () => {
     return () => {
       unlisten?.();
       unlistenError?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      commHubApi
+        .checkForUpdate()
+        .then((info) => {
+          if (!cancelled && info.hasUpdate) setUpdateInfo(info);
+        })
+        .catch(() => {});
+    }, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
     };
   }, []);
 
@@ -219,6 +246,7 @@ const HubWorkspace: React.FC = () => {
       sessions.arcalive.updatedAt,
       sessions.x.updatedAt,
       sessions.x.optIn,
+      resetNonce,
     ],
     queryFn: () =>
       commHubApi.fetchUnifiedPosts({
@@ -304,6 +332,53 @@ const HubWorkspace: React.FC = () => {
       setStorageError(`구독 저장 실패: ${String(e)}`);
     }
   };
+
+  const handleResetComplete = () => {
+    setSubscriptions(DEFAULT_SUBSCRIPTIONS);
+    setActiveBoardId('ALL');
+    setSourceFilter('all');
+    setConceptOnly(false);
+    setCategoryTabs([]);
+    setCategoryId('');
+    setSearchQuery('');
+    setPage(1);
+    setSelectedPost(null);
+    setDetail(null);
+    setDetailError(null);
+    setSessions(DEFAULT_SESSIONS);
+    setSessionError(null);
+    setStorageError(null);
+    setNewSource('dcinside');
+    setNewBoardId('');
+    setNewBoardName('');
+    setNewIsMinor(true);
+    setDismissedUpdate(null);
+    try {
+      window.localStorage.clear();
+      window.sessionStorage.clear();
+    } catch {
+      // WebView 저장소 접근이 막힌 환경은 무시한다.
+    }
+    queryClient.clear();
+    setResetNonce((n) => n + 1);
+  };
+
+  const dismissUpdate = (version: string) => {
+    setDismissedUpdate(version);
+    try {
+      window.localStorage.setItem('commhub:dismissedUpdate', version);
+    } catch {
+      // 저장 실패 시 현재 세션에서만 숨긴다.
+    }
+  };
+
+  const openUpdate = (info: UpdateInfo) => {
+    const url = info.downloadUrl ?? info.releaseUrl;
+    commHubApi.openExternalUrl(url).catch(() => {});
+  };
+
+  const showUpdate =
+    updateInfo?.hasUpdate && dismissedUpdate !== updateInfo.latestVersion;
 
   return (
     <div className="app-shell">
@@ -496,6 +571,35 @@ const HubWorkspace: React.FC = () => {
           </button>
         </div>
 
+        {showUpdate && updateInfo && (
+          <div className="update-banner">
+            <div className="update-banner-info">
+              <Download size={15} />
+              <span>
+                새 버전 <strong>v{updateInfo.latestVersion}</strong>이 있습니다.
+                <span className="update-current"> (현재 v{updateInfo.currentVersion})</span>
+              </span>
+            </div>
+            <div className="update-banner-actions">
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={() => openUpdate(updateInfo)}
+                title={updateInfo.downloadUrl ?? updateInfo.releaseUrl}
+              >
+                <Download size={14} /> 업데이트
+              </button>
+              <button
+                type="button"
+                className="ghost-btn"
+                onClick={() => dismissUpdate(updateInfo.latestVersion)}
+              >
+                나중에
+              </button>
+            </div>
+          </div>
+        )}
+
         {(activeArcaBoard || activeDcBoard) && categoryTabs.length > 0 && (
           <div
             className="category-tabs"
@@ -632,6 +736,7 @@ const HubWorkspace: React.FC = () => {
           setSessions(next);
           setSessionError(null);
         }}
+        onResetComplete={handleResetComplete}
         externalError={sessionError}
       />
     </div>

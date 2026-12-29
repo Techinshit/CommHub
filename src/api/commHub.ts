@@ -12,6 +12,7 @@ import type {
   PostSummary,
   SessionStatus,
   SourceSite,
+  UpdateInfo,
 } from '../types';
 
 export const commHubApi = {
@@ -28,6 +29,8 @@ export const commHubApi = {
     invoke<SessionStatus>('set_x_opt_in', { enabled }),
   clearSession: (source: SourceSite) =>
     invoke<SessionStatus>('clear_session', { source }),
+  resetAppData: () => invoke<SessionStatus>('reset_app_data'),
+  checkForUpdate: () => invoke<UpdateInfo>('check_for_update'),
 
   fetchUnifiedPosts: (input: FetchPostsInput) =>
     invoke<PostSummary[]>('fetch_unified_posts', { input }),

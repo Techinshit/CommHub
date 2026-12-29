@@ -5,6 +5,7 @@ mod dc_app;
 mod media_proxy;
 mod sessions;
 mod sns;
+mod updates;
 mod x;
 
 use adapters::{fetch_board_posts, fetch_detail, post_timestamp_ms, proxy_image};
@@ -431,6 +432,80 @@ async fn clear_session(
     let mut mgr = state.sessions.lock().await;
     mgr.clear(source)?;
     Ok(mgr.status())
+}
+
+const APP_DATA_FILES: &[&str] = &[
+    "subscriptions.json",
+    "sessions.json",
+    "subscriptions.json.tmp",
+    "sessions.json.tmp",
+    "subscriptions.json.bak",
+    "sessions.json.bak",
+];
+
+fn candidate_data_dirs(app: &tauri::AppHandle, current: &PathBuf) -> Vec<PathBuf> {
+    let mut dirs = vec![current.clone()];
+    if let Ok(dir) = app.path().app_data_dir() {
+        dirs.push(dir);
+    }
+    dirs.push(standard_user_data_dir(app));
+    dirs.push(std::env::temp_dir().join("local.commhub.desktop"));
+    if let Some(root) = portable_root_dir() {
+        dirs.push(root.join("app-data"));
+    }
+    dirs.sort();
+    dirs.dedup();
+    dirs
+}
+
+/// 구독·세션 파일, X 동의/키체인, 웹뷰 쿠키·로컬 저장소를 모두 삭제한다.
+#[tauri::command]
+async fn reset_app_data(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<sessions::SessionStatus, String> {
+    let windows = app.webview_windows();
+    for (_, window) in &windows {
+        let _ = window.clear_all_browsing_data();
+    }
+    for (label, window) in windows {
+        if label != "main" {
+            let _ = window.close();
+        }
+    }
+
+    let mut errors = Vec::new();
+    let status = {
+        let mut mgr = state.sessions.lock().await;
+        if let Err(error) = mgr.reset_all() {
+            errors.push(error);
+        }
+        mgr.status()
+    };
+    crate::dc_app::reset_auth_cache().await;
+
+    for dir in candidate_data_dirs(&app, &state.data_dir) {
+        for name in APP_DATA_FILES {
+            let path = dir.join(name);
+            if !path.exists() {
+                continue;
+            }
+            if let Err(error) = std::fs::remove_file(&path) {
+                errors.push(format!("{} 삭제 실패: {error}", path.display()));
+            }
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(status)
+    } else {
+        Err(errors.join(" / "))
+    }
+}
+
+#[tauri::command]
+async fn check_for_update() -> Result<updates::UpdateInfo, String> {
+    crate::updates::check_for_update().await
 }
 
 #[tauri::command]
@@ -1180,7 +1255,7 @@ fn portable_root_dir() -> Option<PathBuf> {
     })
 }
 
-fn standard_user_data_dir(app: &tauri::App) -> PathBuf {
+fn standard_user_data_dir(app: &tauri::AppHandle) -> PathBuf {
     if let Ok(home) = app.path().home_dir() {
         if cfg!(target_os = "windows") {
             let base = std::env::var_os("APPDATA")
@@ -1240,7 +1315,7 @@ fn resolve_data_dir(app: &tauri::App) -> PathBuf {
         .path()
         .app_data_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("local.commhub.desktop"));
-    let user_fallback = standard_user_data_dir(app);
+    let user_fallback = standard_user_data_dir(app.handle());
     let legacy_sources = vec![preferred.clone(), user_fallback.clone()];
 
     if let Some(root) = portable_root_dir() {
@@ -1291,6 +1366,8 @@ fn main() {
             capture_and_save_cookies,
             set_x_opt_in,
             clear_session,
+            reset_app_data,
+            check_for_update,
             list_dc_board_heads,
             list_arca_categories,
             fetch_unified_posts,

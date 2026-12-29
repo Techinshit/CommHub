@@ -187,6 +187,11 @@ fn auth_state() -> &'static Mutex<DcAuthState> {
     AUTH_STATE.get_or_init(|| Mutex::new(DcAuthState::default()))
 }
 
+pub async fn reset_auth_cache() {
+    let mut state = auth_state().lock().await;
+    *state = DcAuthState::default();
+}
+
 fn random_bytes(mut seed: u64, len: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(len);
     for _ in 0..len {

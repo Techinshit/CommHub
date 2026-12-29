@@ -287,6 +287,15 @@ impl SessionManager {
         Ok(())
     }
 
+    /// 모든 로그인 세션·동의 정보와 OS 키체인의 X 세션을 삭제한다.
+    pub fn reset_all(&mut self) -> Result<(), String> {
+        let keychain_result = delete_x_keychain();
+        self.store = SessionStore::default();
+        self.x_cookies.clear();
+        self.x_error = None;
+        keychain_result
+    }
+
     pub fn x_opt_in(&self) -> bool {
         self.store.x_opt_in
     }
